@@ -46,6 +46,14 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
 并发刷同一个号必得 `12153`。`api.mjs` 里用 `refreshing` Map 做单飞，
 刷完立刻写回 `accounts.json`。
 
+## 图表
+
+趋势图用 **Chart.js 4.6.1**（MIT，67.8k★，UMD 210KB，已 vendor 进 `web/vendor/chart.umd.min.js`，不联网）。
+画法与选型表见 **`~/kb/ui-app/charts.md`**（改图表前先读那份，别自己发明令牌）。
+
+要点：柱体必须用**实色**（`#dedee2`），不能用 rgba 半透明——网格线会从柱子里透出来；
+容器要有确定高度（`#chart{height:168px}`），`maintainAspectRatio:false` 依赖它。
+
 ## 踩过的坑
 
 1. **`[hidden]` 被 CSS 覆盖**：`.modal-mask { display:grid }` 会盖掉 `hidden` 属性，

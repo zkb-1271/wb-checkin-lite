@@ -74,6 +74,11 @@
         <h2>积分趋势</h2>
         <div class="block-right">
           <span class="block-meta" id="trendMeta"></span>
+          <div class="seg" id="trendRange" role="tablist">
+            <button data-range="7">7 天</button>
+            <button data-range="14" aria-selected="true">14 天</button>
+            <button data-range="30">30 天</button>
+          </div>
           <button class="btn btn-mini" id="trendRefresh">刷新</button>
         </div>
       </div>
@@ -140,6 +145,7 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
+<script src="/vendor/chart.umd.min.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

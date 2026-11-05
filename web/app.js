@@ -10,6 +10,8 @@ const state = {
   tasks: {},
   trend: null,
   selectedTaskAccount: null,
+  trendRange: 14,
+  chart: null,
   busy: false,
 };
 
@@ -199,6 +201,94 @@ function renderTasks() {
     .join('') || `<div class="empty">这个账号暂时没有待体验任务</div>`;
 }
 
+
+/* ---------------- Chart.js：条形趋势 ---------------- */
+
+const INK = '#18181b';
+const INK_3 = '#a1a1aa';
+
+function palette(daily) {
+  return daily.map((_, i) => (i === daily.length - 1 ? INK : '#dedee2'));
+}
+
+function buildChartConfig(daily, sum) {
+  return {
+    type: 'bar',
+    data: {
+      labels: daily.map((d) => d.date.slice(5)),
+      datasets: [
+        {
+          data: daily.map((d) => d.credit),
+          backgroundColor: palette(daily),
+          hoverBackgroundColor: daily.map((_, i) => (i === daily.length - 1 ? '#000' : '#c6c6cc')),
+          borderRadius: 3,
+          borderSkipped: false,
+          barPercentage: 0.72,
+          categoryPercentage: 0.92,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 320, easing: 'easeOutQuart' },
+      layout: { padding: { top: 8 } },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: INK,
+          titleColor: '#fafafa',
+          bodyColor: 'rgba(250,250,250,0.72)',
+          titleFont: { size: 11.5, weight: '600' },
+          bodyFont: { size: 11.5 },
+          padding: 10,
+          cornerRadius: 8,
+          displayColors: false,
+          caretSize: 5,
+          callbacks: {
+            title: (items) => items[0]?.label || '',
+            label: (item) => {
+              const v = item.parsed.y || 0;
+              const share = sum ? Math.round((v / sum) * 100) : 0;
+              return `${fmtMoney(v)} 积分 · 占 ${share}%`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          border: { display: false },
+          ticks: {
+            color: INK_3,
+            font: { size: 10 },
+            maxRotation: 0,
+            autoSkip: true,
+            autoSkipPadding: 14,
+          },
+        },
+        y: {
+          beginAtZero: true,
+          grid: { color: 'rgba(24,24,27,0.055)', drawTicks: false },
+          border: { display: false },
+          ticks: { display: false },
+        },
+      },
+    },
+  };
+}
+
+function updateChart(chart, daily, sum) {
+  chart.data.labels = daily.map((d) => d.date.slice(5));
+  chart.data.datasets[0].data = daily.map((d) => d.credit);
+  chart.data.datasets[0].backgroundColor = palette(daily);
+  chart.data.datasets[0].hoverBackgroundColor = daily.map((_, i) =>
+    i === daily.length - 1 ? '#000' : '#c6c6cc'
+  );
+  chart.update();
+}
+
 /* ---------------- 渲染：趋势 ---------------- */
 
 function renderTrend() {
@@ -224,25 +314,18 @@ function renderTrend() {
   set('week', fmtMoney(t.total.week));
   set('month', fmtMoney(t.total.month));
 
-  const daily = (t.daily || []).slice(-14);
-  const max = Math.max(1, ...daily.map((d) => d.credit));
-  const bars = daily
-    .map((d, i) => {
-      const h = Math.max(2, Math.round((d.credit / max) * 76));
-      const isToday = i === daily.length - 1;
-      return `<div class="bar-slot" title="${d.date} · ${fmtMoney(d.credit)}">
-        <div class="bar ${isToday ? 'bar--today' : ''}" style="height:${h}px"></div>
-      </div>`;
-    })
-    .join('');
-  const axis = daily
-    .map((d, i) => {
-      const showX = i % 3 === 0 || i === daily.length - 1;
-      return `<span>${showX ? d.date.slice(5) : ''}</span>`;
-    })
-    .join('');
-  $('#chart').innerHTML = `<div class="bars">${bars}</div><div class="axis">${axis}</div>`;
+  const daily = (t.daily || []).slice(-state.trendRange);
+  const sum = daily.reduce((acc, d) => acc + d.credit, 0);
 
+  if (!state.chart) {
+    const canvas = document.createElement('canvas');
+    canvas.height = 168;
+    $('#chart').innerHTML = '';
+    $('#chart').appendChild(canvas);
+    state.chart = new Chart(canvas, buildChartConfig(daily, sum));
+  } else {
+    updateChart(state.chart, daily, sum);
+  }
   const rows = (t.accounts || [])
     .map((acc) => {
       const a = state.accounts.find((x) => x.id === acc.id);
@@ -450,6 +533,35 @@ $('#growthAll').addEventListener('click', growthAll);
 $('#refreshCredits').addEventListener('click', () => refreshCredits());
 $('#addAccount').addEventListener('click', startLogin);
 $('#trendRefresh').addEventListener('click', () => loadTrend(true));
+
+$('#trendRange').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-range]');
+  if (!btn) return;
+  state.trendRange = Number(btn.dataset.range);
+  $('#trendRange')
+    .querySelectorAll('button')
+    .forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+  renderTrend();
+});
+
+// hover 数值：柱子可能只有 2px 高，热区放大到整列
+$('#chart').addEventListener('mouseover', (ev) => {
+  const slot = ev.target.closest('.bar-slot');
+  const tip = $('#chart .tip');
+  if (!slot || !tip) return;
+  const credit = Number(slot.dataset.credit || 0);
+  const share = Number(slot.dataset.share || 0);
+  tip.innerHTML = `<b>${slot.dataset.date.slice(5)}</b><span>${fmtMoney(credit)} 积分 · 占 ${share}%</span>`;
+  tip.hidden = false;
+  const host = $('#chart').getBoundingClientRect();
+  const rect = slot.getBoundingClientRect();
+  const x = rect.left - host.left + rect.width / 2;
+  tip.style.left = `${Math.min(Math.max(x, 44), host.width - 44)}px`;
+});
+$('#chart').addEventListener('mouseleave', () => {
+  const tip = $('#chart .tip');
+  if (tip) tip.hidden = true;
+});
 $('#tasksRefresh').addEventListener('click', () => loadTasksFor(taskAccounts()));
 
 $('#loginCancel').addEventListener('click', () => {
