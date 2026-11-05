@@ -11,7 +11,7 @@ final class App: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared
         let delegate = App()
         app.delegate = delegate
-        app.setActivationPolicy(.regular)
+        app.setActivationPolicy(.accessory)
         app.run()
     }
 
@@ -73,7 +73,7 @@ final class App: NSObject, NSApplicationDelegate {
         let container = NSView(frame: rect)
         container.addSubview(webView)
         window.contentView = container
-        window.makeKeyAndOrderFront(nil)
+        // 纯菜单栏应用：启动不弹窗，页面在后台加载；点菜单栏 ✓ 再显示
     }
 
     func buildMenu() {
@@ -125,16 +125,30 @@ final class App: NSObject, NSApplicationDelegate {
 
     // MARK: - 菜单栏常驻
 
+    func dbg(_ text: String) {
+        let line = "\(Date()) \(text)\n"
+        if let h = FileHandle(forWritingAtPath: "/tmp/wb-tray-debug.log") {
+            h.seekToEndOfFile(); h.write(Data(line.utf8)); h.closeFile()
+        } else {
+            try? line.write(toFile: "/tmp/wb-tray-debug.log", atomically: true, encoding: .utf8)
+        }
+    }
+
     func buildStatusItem() {
+        dbg("buildStatusItem enter")
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        dbg("item=\(item) button=\(item.button != nil)")
         if let url = Bundle.main.resourceURL?.appendingPathComponent("status-check.png"),
            let image = NSImage(contentsOf: url) {
             image.isTemplate = true
             image.size = NSSize(width: 18, height: 18)
             item.button?.image = image
+            dbg("image loaded, size=\(image.size)")
         } else {
             item.button?.title = "✓"
+            dbg("image NOT loaded, fallback title")
         }
+        dbg("button width=\(item.button?.frame.width ?? -1)")
         item.button?.toolTip = "签到 · 点这里回主窗口"
 
         let menu = NSMenu()
@@ -144,6 +158,7 @@ final class App: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "退出签到", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = menu
         statusItem = item
+        dbg("menu set, statusItem stored")
     }
 
     @objc func showMainWindow() {
