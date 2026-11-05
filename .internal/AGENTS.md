@@ -1,0 +1,76 @@
+# AGENTS.md · 签到（wb-checkin-lite）
+
+最后更新：2026-11-05
+
+## 这是什么
+
+WB-Checkin（第三方签到 App）的重做版。原版是 Tauri + React，功能塞了七八个模块；
+这个版本只留「账号签到」一页，界面按 `~/kb/ui-app` 重画。技术栈换了：
+**Node 本地服务 + 原生 JS 前端 + Swift WKWebView 外壳**，本机没有 Rust 工具链也能维护。
+
+## 环境事实
+
+- 数据目录 `~/.wb-checkin`，与原版**共用**，账号不用重新登录
+- 服务端口 `127.0.0.1:4290`（原版模型的 41980 / 8799 不冲突）
+- 构建只需 Swift 6 + Node 22，无 npm 依赖
+- 产物 488 KB，`dist/签到.app`
+
+## 常用命令
+
+```bash
+# 开发：只跑服务，用浏览器看
+node server/index.mjs            # WB_DEV=1 会打印 token；WB_NO_BOOT_SIGN=1 跳过启动即签
+
+# 构建 App
+cd shell && bash build.sh        # 产出 dist/签到.app
+
+# 装到应用程序
+cp -R dist/签到.app /Applications/
+```
+
+## 关键实现与为什么
+
+**为什么不是 Tauri/Electron**：本机没有 Rust 工具链，重建 Tauri 要装 rustup + 编译几百个 crate；
+Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更好。
+
+**服务是子进程**：外壳启动时先探测 4290；没监听就 spawn `node server/index.mjs`，
+退出时 terminate。开发时手动开着服务，App 会直接复用（不会起第二个）。
+
+**token 防跨站**：本地端口对任何网页都可达，所以每次启动生成随机 token 塞进首页 `<meta>`，
+`/api/*` 全部校验 `X-WB-Token`。别去掉这个检查。
+
+**签到幂等**：先查 `checkin-activity-status`，已签就不再发 `daily-checkin`；
+服务端对重复提交也会回「已签到」，两重保险。
+
+**token 轮换**：`/v2/plugin/auth/token/refresh` 刷新即换发新 refresh_token，
+并发刷同一个号必得 `12153`。`api.mjs` 里用 `refreshing` Map 做单飞，
+刷完立刻写回 `accounts.json`。
+
+## 踩过的坑
+
+1. **`[hidden]` 被 CSS 覆盖**：`.modal-mask { display:grid }` 会盖掉 `hidden` 属性，
+   弹窗永远显示。必须补 `.modal-mask[hidden] { display:none }`。
+2. **占位渲染不能整卡重写**：`renderTrend` 早先把整张卡 `innerHTML` 换成占位文案，
+   数据回来时 `#chart` 节点已不存在，赋值抛错 → 永远停在「正在取近 30 天用量…」。
+   正确做法是只替换图表区域，保留 `#chart` / `#trendTable` 容器。
+3. **图表基线不齐**：柱子和日期标签同在一个 flex 列里，没标签的列少占一行高度，
+   柱子就被顶低。改成「bars 层 + axis 层」两层结构。
+4. **`iconutil` 两个硬要求**：目录必须叫 `*.iconset`，且只认 10 个固定文件名
+   （多一个 `icon_64x64.png` 就报 Invalid Iconset）。
+5. **`open --env` 传不进 GUI 应用**：想给 App 注入环境变量不行，只能 `exec` 二进制本身。
+6. **窗口标题栏与内容打架**：`titlebarAppearsTransparent + fullSizeContentView` 会让红绿灯
+   压住页面顶栏；本项目改用标准标题栏 + `titleVisibility = .hidden`。
+
+## 禁止事项
+
+- 不要碰充值/订阅/额度接口，只做签到、领奖、只读积分
+- 不要把 access_token / refresh_token 返回给前端
+- 不要把服务绑到 `0.0.0.0`，也不要去掉 token 校验
+- 不要和 WB-Checkin 同时刷新同一个账号的 token
+
+## 还没做
+
+- **账号切换**（改官方客户端登录态 + 重启客户端 + 保留会话快照）：UI 上还没按钮，
+  `/api/switch` 返回 501。要做的话照 `~/Projects/wb-checkin/src-tauri/src/switch.rs`
+  的流程抄：备份登录态 → 退出客户端 → 写入 → 回读校验 → 重启。
+- 盲盒抽奖接口已实现（`/api/growth/lottery`），UI 未接。

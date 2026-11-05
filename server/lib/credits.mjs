@@ -1,0 +1,173 @@
+/**
+ * 积分：余额（summary + 免费/付费包）与近 30 天用量。
+ * 只读接口，不消耗积分。
+ */
+import { request, isSuccess, messageOf, base } from './api.mjs';
+
+const SUMMARY = '/billing/meter/get-user-resource-summary';
+const FREE = '/billing/meter/get-user-resource-free-packages';
+const PAID = '/billing/meter/get-user-resource-paid-packages';
+const USAGE = '/billing/meter/get-user-request-usage';
+
+const PAID_CODES = [
+  'TCACA_code_002_AkiJS3ZHF5',
+  'TCACA_code_023_4xbGhMrE6q',
+  'TCACA_code_026_BaESVICNoi',
+  'TCACA_code_027_0FCGVA6vSa',
+  'TCACA_code_009_0XmEQc2xOf',
+  'TCACA_code_038_OhvqZtiPKr',
+];
+const FREE_CODES = [
+  'TCACA_code_008_cfWoLwvjU4',
+  'TCACA_code_007_nzdH5h4Nl0',
+  'TCACA_code_028_NtpWi0jzXs',
+  'TCACA_code_029_6wCGEWquYy',
+  'TCACA_code_030_BjSt89qTvr',
+];
+
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function webHeaders(a) {
+  const o = base(a);
+  return {
+    'X-Client-Platform': 'web',
+    Accept: 'application/json, text/plain, */*',
+    Origin: o,
+    Referer: `${o}/profile/plans-usage`,
+  };
+}
+
+const num = (v) => {
+  const n = typeof v === 'string' ? Number(v.trim()) : Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** 包名/到期日映射：summary 只给码，名字在 free/paid 的返回里。 */
+function metaIndex(...responses) {
+  const map = new Map();
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    const code = node.PackageCode || node.packageCode;
+    if (code) {
+      map.set(code, {
+        name: node.SubProductName || node.PackageName || node.ProductName || '',
+        expiresAt: node.ExpireTime || node.ExpireAt || node.CycleEndTime || '',
+      });
+    }
+    for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v);
+  };
+  responses.forEach(walk);
+  return map;
+}
+
+export async function fetchCredits(a) {
+  const now = new Date();
+  const h = webHeaders(a);
+  const [summary, free, paid] = await Promise.all([
+    request(a, SUMMARY, { body: {}, extra: h }),
+    request(a, FREE, {
+      body: {
+        PageNumber: 1,
+        PageSize: 200,
+        Status: [0, 3],
+        SlicePeriodStartTime: `${ymd(now)} 00:00:00`,
+        SlicePeriodEndTime: `${ymd(now)} 23:59:59`,
+        PackageCodes: FREE_CODES,
+      },
+      extra: h,
+    }),
+    request(a, PAID, {
+      body: {
+        PageNumber: 1,
+        PageSize: 200,
+        Status: [0, 3],
+        PackageCodes: PAID_CODES,
+        NeedRenewInfo: true,
+      },
+      extra: h,
+    }),
+  ]);
+
+  if (!isSuccess(summary)) {
+    return { ok: false, message: messageOf(summary), unauthorized: false };
+  }
+
+  const meta = metaIndex(free, paid);
+  const packages = (summary.data?.Packages || []).map((p) => {
+    const code = p.PackageCode || '';
+    const m = meta.get(code) || {};
+    return {
+      code,
+      name: m.name || code || '积分包',
+      total: num(p.CycleTotalCapacity),
+      remain: num(p.CycleRemainCapacity),
+      used: num(p.CycleUsedCapacity),
+      unit: p.CapacityUnit || 'credits',
+      expiresAt: m.expiresAt || '',
+    };
+  });
+
+  const total = packages.reduce((s, p) => s + p.total, 0);
+  const remain = packages.reduce((s, p) => s + p.remain, 0);
+  const used = packages.reduce((s, p) => s + p.used, 0);
+  return { ok: true, total, remain, used, unit: packages[0]?.unit || 'credits', packages };
+}
+
+function rowDate(item) {
+  const raw = item.requestTime ?? item.request_time ?? item.time;
+  if (typeof raw === 'number') {
+    const ms = raw > 1e12 ? raw : raw * 1000;
+    return ymd(new Date(ms));
+  }
+  if (typeof raw === 'string') {
+    const head = raw.trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(head)) return head;
+    const t = Date.parse(raw);
+    if (!Number.isNaN(t)) return ymd(new Date(t));
+  }
+  return null;
+}
+
+/** 近 30 天逐日消耗 + 今日/7 日/30 日汇总。 */
+export async function fetchUsage(a, days = 30) {
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(start.getDate() - (days - 1));
+  const r = await request(a, USAGE, {
+    body: {
+      startTime: `${ymd(start)} 00:00:00`,
+      endTime: `${ymd(today)} 23:59:59`,
+      pageNum: 1,
+      pageSize: 1000,
+    },
+    extra: webHeaders(a),
+  });
+  if (!isSuccess(r)) return { ok: false, message: messageOf(r), daily: [] };
+
+  const rows = r.data?.data || r.data?.list || r.data?.records || [];
+  const byDay = new Map();
+  for (const row of rows) {
+    const d = rowDate(row);
+    if (!d) continue;
+    const credit = Math.max(0, num(row.credit));
+    byDay.set(d, (byDay.get(d) || 0) + credit);
+  }
+
+  const daily = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const key = ymd(d);
+    daily.push({ date: key, credit: Number((byDay.get(key) || 0).toFixed(2)) });
+  }
+  const sum = (n) => daily.slice(-n).reduce((s, x) => s + x.credit, 0);
+  return {
+    ok: true,
+    daily,
+    today: Number(sum(1).toFixed(2)),
+    week: Number(sum(7).toFixed(2)),
+    month: Number(sum(30).toFixed(2)),
+  };
+}

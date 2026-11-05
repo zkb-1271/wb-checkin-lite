@@ -1,0 +1,524 @@
+/* WB 签到 · 前端。零依赖，所有数据来自本地服务。 */
+const TOKEN = document.querySelector('meta[name="wb-token"]')?.content || '';
+const $ = (sel) => document.querySelector(sel);
+
+const state = {
+  accounts: [],
+  config: {},
+  logs: [],
+  credits: {},
+  tasks: {},
+  trend: null,
+  selectedTaskAccount: null,
+  busy: false,
+};
+
+/* ---------------- 网络 ---------------- */
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: { 'X-WB-Token': TOKEN, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && !data.error) throw new Error(`请求失败 ${res.status}`);
+  if (data.error && !data.accounts) throw new Error(data.error);
+  return data;
+}
+
+function absorb(snapshot) {
+  if (!snapshot) return;
+  Object.assign(state, {
+    accounts: snapshot.accounts ?? state.accounts,
+    config: snapshot.config ?? state.config,
+    logs: snapshot.logs ?? state.logs,
+    credits: snapshot.credits ?? state.credits,
+    tasks: snapshot.tasks ?? state.tasks,
+    trend: snapshot.trend ?? state.trend,
+  });
+}
+
+/* ---------------- 工具 ---------------- */
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const maskName = (a) => {
+  const name = a.nickname || a.email || a.uid || '该账号';
+  if (/^\d{6,}$/.test(name)) return `${name.slice(0, 3)}****${name.slice(-4)}`;
+  return name;
+};
+
+const fmtMoney = (v) => {
+  if (v == null || Number.isNaN(Number(v))) return '—';
+  const n = Number(v);
+  return n >= 1000 ? n.toLocaleString('zh-CN', { maximumFractionDigits: 0 }) : n.toFixed(n % 1 ? 2 : 0);
+};
+
+const timeOf = (ts) => {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, '0');
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  return `${sameDay ? '' : `${p(d.getMonth() + 1)}-${p(d.getDate())} `}${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+let toastTimer;
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 2600);
+}
+
+function setBusy(on) {
+  state.busy = on;
+  document.querySelectorAll('.hero-actions .btn').forEach((b) => (b.disabled = on));
+}
+
+const todayStr = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+const signedToday = (a) => a.lastCheckinDate === todayStr() && a.lastCheckinResult !== 'fail';
+
+/* ---------------- 渲染：概览 ---------------- */
+
+function renderHero() {
+  const total = state.accounts.length;
+  const signed = state.accounts.filter(signedToday).length;
+  const pending = total - signed;
+  const set = (k, v) => {
+    const el = document.querySelector(`[data-k="${k}"]`);
+    if (el) el.textContent = v;
+  };
+  set('total', total);
+  set('signed', signed);
+  set('pending', pending);
+  $('#checkinAll').textContent = pending ? '全部签到' : '已全部签到';
+  $('#checkinAll').disabled = state.busy || !total;
+  $('#growthAll').disabled = state.busy || !total;
+  $('#refreshCredits').disabled = state.busy || !total;
+}
+
+/* ---------------- 渲染：账号 ---------------- */
+
+function statusChip(a) {
+  if (a.needsRelogin) return `<span class="chip chip--fail"><i class="chip-dot"></i>需重新登录</span>`;
+  if (a.lastCheckinResult === 'fail') return `<span class="chip chip--fail"><i class="chip-dot"></i>签到失败</span>`;
+  if (signedToday(a)) return `<span class="chip"><i class="chip-dot"></i>今日已签</span>`;
+  return `<span class="chip chip--pending"><i class="chip-dot"></i>待签到</span>`;
+}
+
+function renderAccounts() {
+  const box = $('#accounts');
+  const meta = $('#accountsMeta');
+  meta.textContent = state.accounts.length ? `${state.accounts.length} 个账号` : '';
+
+  if (!state.accounts.length) {
+    box.innerHTML = `<div class="empty"><strong>还没有账号</strong>点右上角「添加账号」，用独立登录逐个授权</div>`;
+    return;
+  }
+
+  box.innerHTML = state.accounts
+    .map((a, i) => {
+      const c = state.credits[a.id];
+      const amount = c && c.ok ? `<em>剩余</em>${fmtMoney(c.remain)}<small> / ${fmtMoney(c.total)}</small>` : '—';
+      const owner = a.tokenOwner === 'checkin' ? '独立凭证' : '客户端凭证';
+      return `
+      <div class="row" data-account="${esc(a.id)}">
+        <div class="row-idx">${i + 1}</div>
+        <div class="row-main">
+          <div class="row-title">${esc(maskName(a))} ${statusChip(a)}</div>
+          <div class="row-sub">${esc(a.uid || '')}${a.uid ? ' · ' : ''}${esc(a.domain)} · ${owner}</div>
+        </div>
+        <div class="row-right">
+          <div class="row-amount" title="剩余 / 总量">${amount}</div>
+          <button class="btn btn-mini" data-act="checkin" ${state.busy ? 'disabled' : ''}>签到</button>
+          <button class="btn btn-mini" data-act="growth">领奖</button>
+          <button class="btn btn-mini btn-warn" data-act="remove" title="只从本工具移除，不影响官方账号">删除</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+/* ---------------- 渲染：待体验 ---------------- */
+
+function taskAccounts() {
+  return state.accounts.filter((a) => {
+    const t = state.tasks[a.id];
+    return t && t.ok && (t.pending || []).length;
+  });
+}
+
+function renderTasks() {
+  const block = $('#tasksBlock');
+  const list = taskAccounts();
+  if (!list.length) {
+    block.hidden = true;
+    return;
+  }
+  block.hidden = false;
+
+  if (!list.some((a) => a.id === state.selectedTaskAccount)) {
+    state.selectedTaskAccount = list[0].id;
+  }
+  const cur = list.find((a) => a.id === state.selectedTaskAccount) || list[0];
+  const data = state.tasks[cur.id] || { pending: [] };
+
+  $('#taskPills').innerHTML = list
+    .map((a) => {
+      const n = (state.tasks[a.id]?.pending || []).length;
+      return `<button class="pill" data-task-pill="${esc(a.id)}" aria-selected="${a.id === cur.id}">${esc(maskName(a))} ${n}</button>`;
+    })
+    .join('');
+
+  const totalReward = (data.pending || []).reduce((s, t) => s + (t.reward || 0), 0);
+  $('#tasksMeta').textContent = `${(data.pending || []).length} 项 · +${totalReward} 积分`;
+
+  $('#tasks').innerHTML = (data.pending || [])
+    .map(
+      (t) => `
+      <div class="row task-row">
+        <div class="row-main">
+          <div class="task-title">${esc(t.title)}</div>
+          ${t.description ? `<div class="task-desc">${esc(t.description)}</div>` : ''}
+          ${t.target > 1 ? `<div class="task-progress">进度 ${t.current}/${t.target}</div>` : ''}
+        </div>
+        <div class="row-right">
+          <span class="reward">+${t.reward}</span>
+          <button class="btn btn-mini" data-act="open-task" data-url="${esc(t.jumpUrl)}">去体验</button>
+        </div>
+      </div>`
+    )
+    .join('') || `<div class="empty">这个账号暂时没有待体验任务</div>`;
+}
+
+/* ---------------- 渲染：趋势 ---------------- */
+
+function renderTrend() {
+  const t = state.trend;
+  const box = $('#trend');
+  const set = (k, v) => {
+    const el = box.querySelector(`[data-k="${k}"]`);
+    if (el) el.textContent = v;
+  };
+  // 占位时只换图表区域，绝不整卡重写：否则数据回来时 #chart 已不存在
+  if (!t || !t.daily) {
+    set('today', '—');
+    set('week', '—');
+    set('month', '—');
+    const chart = $('#chart');
+    if (chart) chart.innerHTML = `<div class="chart-skeleton"></div>`;
+    const table = $('#trendTable');
+    if (table) table.innerHTML = '';
+    $('#trendMeta').textContent = t === 'error' ? '取数失败，点刷新重试' : '正在取近 30 天用量…';
+    return;
+  }
+  set('today', fmtMoney(t.total.today));
+  set('week', fmtMoney(t.total.week));
+  set('month', fmtMoney(t.total.month));
+
+  const daily = (t.daily || []).slice(-14);
+  const max = Math.max(1, ...daily.map((d) => d.credit));
+  const bars = daily
+    .map((d, i) => {
+      const h = Math.max(2, Math.round((d.credit / max) * 76));
+      const isToday = i === daily.length - 1;
+      return `<div class="bar-slot" title="${d.date} · ${fmtMoney(d.credit)}">
+        <div class="bar ${isToday ? 'bar--today' : ''}" style="height:${h}px"></div>
+      </div>`;
+    })
+    .join('');
+  const axis = daily
+    .map((d, i) => {
+      const showX = i % 3 === 0 || i === daily.length - 1;
+      return `<span>${showX ? d.date.slice(5) : ''}</span>`;
+    })
+    .join('');
+  $('#chart').innerHTML = `<div class="bars">${bars}</div><div class="axis">${axis}</div>`;
+
+  const rows = (t.accounts || [])
+    .map((acc) => {
+      const a = state.accounts.find((x) => x.id === acc.id);
+      const name = a ? maskName(a) : acc.id.slice(0, 12);
+      const cell = (v) => (acc.ok ? fmtMoney(v) : '—');
+      return `<tr><td>${esc(name)}</td><td>${cell(acc.today)}</td><td>${cell(acc.week)}</td><td>${cell(acc.month)}</td></tr>`;
+    })
+    .join('');
+  $('#trendTable').innerHTML = `<thead><tr><th>账号</th><th>今日</th><th>7 日</th><th>30 日</th></tr></thead><tbody>${rows}</tbody>`;
+  $('#trendMeta').textContent = `更新于 ${timeOf(t.ts)}`;
+}
+
+/* ---------------- 渲染：设置与日志 ---------------- */
+
+function renderSettings() {
+  const c = state.config || {};
+  const on = Boolean(c.auto_enabled);
+  $('#autoSwitch').setAttribute('aria-checked', String(on));
+  $('#growthSwitch').setAttribute('aria-checked', String(Boolean(c.auto_growth)));
+  const hh = String(c.backup_hour ?? 12).padStart(2, '0');
+  const mm = String(c.backup_minute ?? 0).padStart(2, '0');
+  if ($('#autoTime').value !== `${hh}:${mm}`) $('#autoTime').value = `${hh}:${mm}`;
+}
+
+function renderLogs() {
+  const box = $('#logs');
+  if (!state.logs.length) {
+    box.innerHTML = `<div class="empty">还没有签到记录</div>`;
+    return;
+  }
+  box.innerHTML = state.logs
+    .map((l) => {
+      const label = l.result === 'ok' ? '成功' : l.result === 'already' ? '已签过' : '失败';
+      const cls = l.result === 'fail' ? 'log-result--fail' : l.result === 'already' ? 'log-result--already' : '';
+      return `<div class="row">
+        <span class="log-time">${timeOf(l.ts)}</span>
+        <span class="log-name" title="${esc(l.account)}">${esc(l.account)}</span>
+        <span class="log-msg">${esc(l.message)}</span>
+        <span class="log-result ${cls}">${label}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+function renderAll() {
+  renderHero();
+  renderAccounts();
+  renderTasks();
+  renderTrend();
+  renderSettings();
+  renderLogs();
+}
+
+/* ---------------- 数据刷新 ---------------- */
+
+async function loadState() {
+  const snap = await api('/state');
+  absorb(snap);
+  renderAll();
+}
+
+async function refreshCredits({ silent = false } = {}) {
+  setBusy(true);
+  try {
+    const r = await api('/credits/refresh', { method: 'POST', body: {} });
+    absorb(r.state);
+    renderHero();
+    renderAccounts();
+    if (!silent) toast('积分已刷新');
+  } catch (e) {
+    if (!silent) toast(`积分刷新失败：${e.message}`);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function loadTrend(fresh = false) {
+  try {
+    const r = await api(`/trend${fresh ? '?fresh=1' : ''}`);
+    if (!r.trend || r.trend.error) throw new Error(r.trend?.error || '没有数据');
+    state.trend = r.trend;
+    renderTrend();
+  } catch (e) {
+    state.trend = 'error';
+    renderTrend();
+    $('#trendMeta').textContent = `取数失败：${e.message}`;
+  }
+}
+
+async function loadTasksFor(accounts) {
+  let changed = false;
+  for (const a of accounts) {
+    try {
+      const r = await api(`/tasks?id=${encodeURIComponent(a.id)}`);
+      state.tasks[a.id] = r;
+      changed = true;
+    } catch {}
+  }
+  if (changed) renderTasks();
+}
+
+/* ---------------- 动作 ---------------- */
+
+async function checkin(id) {
+  setBusy(true);
+  try {
+    const r = await api('/checkin', { method: 'POST', body: { id: id || 'all' } });
+    absorb(r.state);
+    renderAll();
+    const msg = r.failed
+      ? `${r.total} 个账号：成功 ${r.succeeded}，失败 ${r.failed}`
+      : `${r.succeeded} 个账号已处理`;
+    toast(msg);
+    loadTasksFor(state.accounts);
+    if (state.config.auto_growth) loadTrend(true);
+  } catch (e) {
+    toast(`签到失败：${e.message}`);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function growthAll() {
+  setBusy(true);
+  try {
+    let credit = 0;
+    for (const a of state.accounts) {
+      try {
+        const r = await api('/growth/run', { method: 'POST', body: { id: a.id } });
+        credit += (r.travel?.claimed || 0) + (r.tasks?.credit || 0);
+      } catch {}
+    }
+    await loadState();
+    loadTasksFor(state.accounts);
+    refreshCredits({ silent: true });
+    toast(credit ? `成长中心已处理，+${Math.round(credit)} 积分` : '成长中心已处理');
+  } catch (e) {
+    toast(`处理失败：${e.message}`);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function removeAccount(id) {
+  const a = state.accounts.find((x) => x.id === id);
+  if (!a) return;
+  const ok = confirm(`从本工具移除「${maskName(a)}」？\n只删本地凭证，不影响官方账号。`);
+  if (!ok) return;
+  const r = await api(`/accounts?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+  absorb(r.state);
+  renderAll();
+  toast('已移除');
+}
+
+async function saveConfig(patch) {
+  const r = await api('/config', { method: 'POST', body: patch });
+  state.config = r.config;
+  renderSettings();
+}
+
+/* ---------------- 添加账号 ---------------- */
+
+let loginTimer = null;
+
+async function startLogin() {
+  $('#loginMask').hidden = false;
+  $('#loginText').textContent = '正在向官方申请登录…';
+  try {
+    const r = await api('/login/start', { method: 'POST', body: {} });
+    $('#loginText').textContent = '已在浏览器打开授权页，完成登录后会自动添加。';
+    let ticks = 0;
+    clearInterval(loginTimer);
+    loginTimer = setInterval(async () => {
+      ticks += 1;
+      if (ticks > 300) {
+        clearInterval(loginTimer);
+        $('#loginText').textContent = '等待超时，请重新发起。';
+        return;
+      }
+      try {
+        const p = await api(`/login/poll?id=${encodeURIComponent(r.loginId)}`);
+        if (p.status === 'ok') {
+          clearInterval(loginTimer);
+          $('#loginMask').hidden = true;
+          await loadState();
+          refreshCredits({ silent: true });
+          loadTasksFor(state.accounts);
+          loadTrend();
+          toast(`已添加 ${p.nickname || '账号'}`);
+        } else if (p.status === 'error') {
+          clearInterval(loginTimer);
+          $('#loginText').textContent = p.error || '登录失败';
+        }
+      } catch {}
+    }, 2000);
+  } catch (e) {
+    $('#loginText').textContent = `发起登录失败：${e.message}`;
+  }
+}
+
+/* ---------------- 事件 ---------------- */
+
+$('#checkinAll').addEventListener('click', () => checkin('all'));
+$('#growthAll').addEventListener('click', growthAll);
+$('#refreshCredits').addEventListener('click', () => refreshCredits());
+$('#addAccount').addEventListener('click', startLogin);
+$('#trendRefresh').addEventListener('click', () => loadTrend(true));
+$('#tasksRefresh').addEventListener('click', () => loadTasksFor(taskAccounts()));
+
+$('#loginCancel').addEventListener('click', () => {
+  clearInterval(loginTimer);
+  $('#loginMask').hidden = true;
+});
+
+$('#accounts').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.closest('[data-account]')?.dataset.account;
+  const act = btn.dataset.act;
+  if (act === 'checkin') checkin(id);
+  if (act === 'remove') removeAccount(id);
+  if (act === 'growth') {
+    setBusy(true);
+    api('/growth/run', { method: 'POST', body: { id } })
+      .then(async () => {
+        await loadState();
+        loadTasksFor(state.accounts);
+        refreshCredits({ silent: true });
+        toast('成长中心已处理');
+      })
+      .catch((e) => toast(`处理失败：${e.message}`))
+      .finally(() => setBusy(false));
+  }
+});
+
+$('#taskPills').addEventListener('click', (ev) => {
+  const pill = ev.target.closest('[data-task-pill]');
+  if (!pill) return;
+  state.selectedTaskAccount = pill.dataset.taskPill;
+  renderTasks();
+});
+
+$('#tasks').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-act="open-task"]');
+  if (!btn) return;
+  const url = btn.dataset.url;
+  if (!url) return toast('这个任务没有跳转地址');
+  try {
+    window.location.href = url;
+  } catch {
+    navigator.clipboard?.writeText(url);
+    toast('已复制跳转地址');
+  }
+});
+
+$('#autoSwitch').addEventListener('click', () => {
+  saveConfig({ auto_enabled: !state.config.auto_enabled });
+});
+$('#growthSwitch').addEventListener('click', () => {
+  saveConfig({ auto_growth: !state.config.auto_growth });
+});
+$('#autoTime').addEventListener('change', (ev) => {
+  const [h, m] = ev.target.value.split(':').map(Number);
+  saveConfig({ backup_hour: h || 0, backup_minute: m || 0 });
+});
+
+/* ---------------- 启动 ---------------- */
+
+(async () => {
+  try {
+    await loadState();
+  } catch (e) {
+    toast(`读取状态失败：${e.message}`);
+  }
+  refreshCredits({ silent: true });
+  loadTasksFor(state.accounts);
+  loadTrend();
+  setInterval(() => loadState().catch(() => {}), 60_000);
+})();

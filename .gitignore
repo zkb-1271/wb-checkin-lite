@@ -1,0 +1,4 @@
+dist/
+shell/AppIcon.iconset/
+node_modules/
+.internal/*.tmp

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="wb-token" content="__WB_TOKEN__" />
+<title>签到</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<div id="app" class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="6" width="11" height="11" rx="3"/><path d="M6 4.2h8.8A2.2 2.2 0 0 1 17 6.4V15"/>
+        </svg>
+      </span>
+      <h1>签到</h1>
+      <span class="brand-sub">多账号每日签到</span>
+    </div>
+    <button class="btn btn-quiet" id="addAccount">
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>
+      添加账号
+    </button>
+  </header>
+
+  <main class="page">
+
+    <!-- 概览 -->
+    <section class="card hero" id="hero">
+      <div class="hero-nums" id="heroNums">
+        <div class="stat"><span class="stat-num" data-k="total">—</span><span class="stat-label">账号总数</span></div>
+        <div class="stat-rule"></div>
+        <div class="stat"><span class="stat-num" data-k="signed">—</span><span class="stat-label">今日已签</span></div>
+        <div class="stat-rule"></div>
+        <div class="stat"><span class="stat-num stat-num--muted" data-k="pending">—</span><span class="stat-label">待签到</span></div>
+      </div>
+      <div class="hero-actions">
+        <button class="btn" id="growthAll">今日全领</button>
+        <button class="btn" id="refreshCredits">刷新积分</button>
+        <button class="btn btn-primary" id="checkinAll">全部签到</button>
+      </div>
+    </section>
+
+    <!-- 账号 -->
+    <section class="block">
+      <div class="block-head">
+        <h2>账号</h2>
+        <span class="block-meta" id="accountsMeta"></span>
+      </div>
+      <div class="card list" id="accounts">
+        <div class="skeleton-row"></div><div class="skeleton-row"></div>
+      </div>
+    </section>
+
+    <!-- 待体验 -->
+    <section class="block" id="tasksBlock" hidden>
+      <div class="block-head">
+        <h2>待体验</h2>
+        <div class="block-right">
+          <span class="block-meta" id="tasksMeta"></span>
+          <button class="btn btn-mini" id="tasksRefresh">刷新</button>
+        </div>
+      </div>
+      <div class="pills" id="taskPills"></div>
+      <div class="card list" id="tasks"></div>
+    </section>
+
+    <!-- 积分趋势 -->
+    <section class="block">
+      <div class="block-head">
+        <h2>积分趋势</h2>
+        <div class="block-right">
+          <span class="block-meta" id="trendMeta"></span>
+          <button class="btn btn-mini" id="trendRefresh">刷新</button>
+        </div>
+      </div>
+      <div class="card trend" id="trend">
+        <div class="trend-top">
+          <div class="stat"><span class="stat-num" data-k="today">—</span><span class="stat-label">今日消耗</span></div>
+          <div class="stat"><span class="stat-num" data-k="week">—</span><span class="stat-label">近 7 天</span></div>
+          <div class="stat"><span class="stat-num" data-k="month">—</span><span class="stat-label">近 30 天</span></div>
+        </div>
+        <div class="chart" id="chart"></div>
+        <table class="mini-table" id="trendTable"></table>
+      </div>
+    </section>
+
+    <!-- 自动签到 -->
+    <section class="block">
+      <div class="block-head"><h2>自动签到</h2></div>
+      <div class="card settings">
+        <div class="srow">
+          <div class="srow-main">
+            <div class="srow-title">开启自动签到</div>
+            <div class="srow-desc">启动时签一次；此后每天到兜底时刻再签一次。关掉就只能手动签。</div>
+          </div>
+          <button class="switch" id="autoSwitch" role="switch" aria-checked="false"><span></span></button>
+        </div>
+        <div class="srow">
+          <div class="srow-main">
+            <div class="srow-title">每日兜底时刻</div>
+            <div class="srow-desc">到点再签一次，覆盖当天漏签。已签过再调只会返回「已签到」。</div>
+          </div>
+          <input class="time" id="autoTime" type="time" step="60" />
+        </div>
+        <div class="srow">
+          <div class="srow-main">
+            <div class="srow-title">顺手处理成长中心</div>
+            <div class="srow-desc">自动签到后领旅行奖励并重新出发、领已完成任务的奖励。盲盒始终手动。</div>
+          </div>
+          <button class="switch" id="growthSwitch" role="switch" aria-checked="false"><span></span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 日志 -->
+    <section class="block">
+      <div class="block-head"><h2>签到日志</h2><span class="block-meta">最近 60 条</span></div>
+      <div class="card list log-list" id="logs"></div>
+    </section>
+
+    <footer class="foot">
+      <span id="footNote">本地服务 127.0.0.1</span>
+    </footer>
+  </main>
+</div>
+
+<!-- 添加账号 -->
+<div class="modal-mask" id="loginMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3>添加账号</h3>
+    <p class="modal-text" id="loginText">正在向官方申请登录…</p>
+    <div class="modal-foot">
+      <button class="btn" id="loginCancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
