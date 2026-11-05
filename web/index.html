@@ -107,9 +107,13 @@
         <div class="srow">
           <div class="srow-main">
             <div class="srow-title">每日兜底时刻</div>
-            <div class="srow-desc">到点再签一次，覆盖当天漏签。已签过再调只会返回「已签到」。</div>
+            <div class="srow-desc">到这些时刻各守一次，覆盖当天漏签；某个时刻签失败了，下一个时刻会自动补。已签过再调只会返回「已签到」。</div>
           </div>
-          <input class="time" id="autoTime" type="time" step="60" />
+          <div class="time-group">
+            <input class="time" data-slot="0" type="time" step="60" />
+            <input class="time" data-slot="1" type="time" step="60" />
+            <input class="time" data-slot="2" type="time" step="60" />
+          </div>
         </div>
         <div class="srow">
           <div class="srow-main">

@@ -243,6 +243,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.02em; line-height: 
 .switch[aria-checked="true"] { background: var(--ink); border-color: var(--ink); }
 .switch[aria-checked="true"] span { transform: translateX(16px); }
 
+.time-group { display: flex; gap: 8px; flex: none; }
 .time {
   height: 30px; padding: 0 10px;
   border: 1px solid var(--line-strong);

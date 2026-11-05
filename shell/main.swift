@@ -19,12 +19,14 @@ final class App: NSObject, NSApplicationDelegate {
     var webView: WKWebView!
     var server: Process?
     var ownedServer = false
+    var statusItem: NSStatusItem?
 
     // MARK: - 生命周期
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         buildMenu()
         buildWindow()
+        buildStatusItem()
         startServerIfNeeded {
             self.webView.load(URLRequest(url: kURL))
         }
@@ -37,7 +39,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     // MARK: - 窗口
 
@@ -55,7 +57,9 @@ final class App: NSObject, NSApplicationDelegate {
         window.titlebarSeparatorStyle = .none
         window.backgroundColor = NSColor(calibratedWhite: 0.98, alpha: 1)
         window.minSize = NSSize(width: 900, height: 600)
+        window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("wbcheckin.lite.window")
+        window.delegate = self
         window.center()
 
         let config = WKWebViewConfiguration()
@@ -117,6 +121,56 @@ final class App: NSObject, NSApplicationDelegate {
 
     @objc func reload() {
         webView.load(URLRequest(url: kURL))
+    }
+
+    // MARK: - 菜单栏常驻
+
+    func buildStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let url = Bundle.main.resourceURL?.appendingPathComponent("status-check.png"),
+           let image = NSImage(contentsOf: url) {
+            image.isTemplate = true
+            image.size = NSSize(width: 18, height: 18)
+            item.button?.image = image
+        } else {
+            item.button?.title = "✓"
+        }
+        item.button?.toolTip = "签到 · 点这里回主窗口"
+
+        let menu = NSMenu()
+        menu.addItem(withTitle: "显示主窗口", action: #selector(showMainWindow), keyEquivalent: "")
+        menu.addItem(withTitle: "立即签到全部", action: #selector(signAllNow), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出签到", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc func showMainWindow() {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 托盘里点「立即签到全部」：拿页面里的 token 调本地接口，然后回主窗口看结果
+    @objc func signAllNow() {
+        showMainWindow()
+        guard let pageURL = URL(string: "http://127.0.0.1:\(kPort)/") else { return }
+        let task = URLSession.shared.dataTask(with: pageURL) { data, _, _ in
+            guard
+                let data,
+                let html = String(data: data, encoding: .utf8),
+                let range = html.range(of: "name=\"wb-token\" content=\""),
+                let end = html[range.upperBound...].firstIndex(of: "\"")
+            else { return }
+            let token = String(html[range.upperBound..<end])
+            var req = URLRequest(url: URL(string: "http://127.0.0.1:\(kPort)/api/checkin")!)
+            req.httpMethod = "POST"
+            req.setValue(token, forHTTPHeaderField: "X-WB-Token")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = Data("\"id\":\"all\"".utf8)
+            URLSession.shared.dataTask(with: req).resume()
+        }
+        task.resume()
     }
 
     // MARK: - 本地服务
@@ -228,6 +282,15 @@ final class App: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "退出")
         alert.runModal()
         NSApp.terminate(nil)
+    }
+}
+
+// MARK: - 关窗隐藏
+
+extension App: NSWindowDelegate {
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
     }
 }
 

@@ -140,29 +140,40 @@ function stateSnapshot() {
 
 /* ---------------- 定时签到 ---------------- */
 
-let lastAutoDate = null;
+let lastRunAt = 0;
 let autoRunning = false;
 
+function backupMinutes(cfg) {
+  return (cfg.backup_times || []).map((t) => {
+    const [h, m] = String(t).split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  });
+}
+
+/**
+ * 多时刻兜底：12:00 / 18:00 / 20:00 各守一次。
+ * - 全签完就直接歇着；有漏签（含启动时失败的）到下一个时刻自动补
+ * - 10 分钟冷却：签失败也不会每 30 秒轰炸官方接口
+ * - 启动即签不受时刻表限制（对齐原版行为）
+ */
 async function autoTick(reason) {
   const cfg = store.loadConfig();
   if (!cfg.auto_enabled || autoRunning) return;
-  const today = store.today();
-  if (lastAutoDate === today) return;
-
-  const now = new Date();
-  const due = reason === 'boot'
-    ? true
-    : now.getHours() * 60 + now.getMinutes() >= cfg.backup_hour * 60 + cfg.backup_minute;
 
   const accounts = allAccounts();
-  const done = accounts.length > 0 && accounts.every((a) => a.last_checkin_date === today);
-  if (done) {
-    lastAutoDate = today;
-    return;
+  if (!accounts.length) return;
+  const today = store.today();
+  if (accounts.every((a) => a.last_checkin_date === today)) return;
+
+  const now = new Date();
+  if (reason !== 'boot') {
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (!backupMinutes(cfg).some((t) => nowMin >= t)) return;
+    if (Date.now() - lastRunAt < 10 * 60 * 1000) return;
   }
-  if (!due && reason !== 'boot') return;
 
   autoRunning = true;
+  lastRunAt = Date.now();
   try {
     await checkinAll();
     if (cfg.auto_growth) {
@@ -172,7 +183,6 @@ async function autoTick(reason) {
         } catch {}
       }
     }
-    lastAutoDate = today;
   } finally {
     autoRunning = false;
   }
@@ -335,3 +345,8 @@ server.listen(PORT, '127.0.0.1', () => {
 });
 
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
+
+// 外壳被强杀时（来不及发 SIGTERM），node 子进程跟着退，别留孤儿端口
+setInterval(() => {
+  if (process.ppid === 1) process.exit(0);
+}, 15_000);

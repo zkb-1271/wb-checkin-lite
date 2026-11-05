@@ -20,6 +20,7 @@ swift make_icon.swift "$PWD/AppIcon.iconset" >/dev/null
 # iconutil 只认 10 个固定文件名，多余的尺寸会让它报 Invalid Iconset
 rm -f AppIcon.iconset/icon_64x64*.png AppIcon.iconset/icon_1024x1024*.png
 iconutil -c icns AppIcon.iconset -o "$OUT/Contents/Resources/AppIcon.icns"
+cp AppIcon.iconset/status-check*.png "$OUT/Contents/Resources/" 2>/dev/null || true
 
 echo "→ 打包服务与前端"
 rsync -a --exclude '*.tmp-*' "$ROOT/server" "$OUT/Contents/Resources/app/"

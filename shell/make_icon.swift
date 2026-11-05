@@ -50,6 +50,25 @@ func render(_ px: Int) -> Data? {
     return rep.representation(using: .png, properties: [:])
 }
 
+func renderCheck(_ px: Int) -> Data? {
+    guard let ctx = CGContext(
+        data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else { return nil }
+    let s = CGFloat(px)
+    ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+    ctx.setLineWidth(s * 0.15)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    ctx.move(to: CGPoint(x: s * 0.17, y: s * 0.53))
+    ctx.addLine(to: CGPoint(x: s * 0.40, y: s * 0.27))
+    ctx.addLine(to: CGPoint(x: s * 0.83, y: s * 0.73))
+    ctx.strokePath()
+    guard let image = ctx.makeImage() else { return nil }
+    return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+}
+
 try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 
 for s in sizes {
@@ -65,4 +84,12 @@ for s in sizes {
         }
     }
     print("wrote \(s)")
+}
+
+// 菜单栏模板图：黑勾透明底，系统按菜单栏深浅自动反色
+for (name, px) in [("status-check.png", 36), ("status-check@2x.png", 72)] {
+    if let data = renderCheck(px) {
+        try? data.write(to: URL(fileURLWithPath: outDir).appendingPathComponent(name))
+        print("wrote \(name)")
+    }
 }

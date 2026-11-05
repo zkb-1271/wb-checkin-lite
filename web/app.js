@@ -345,9 +345,11 @@ function renderSettings() {
   const on = Boolean(c.auto_enabled);
   $('#autoSwitch').setAttribute('aria-checked', String(on));
   $('#growthSwitch').setAttribute('aria-checked', String(Boolean(c.auto_growth)));
-  const hh = String(c.backup_hour ?? 12).padStart(2, '0');
-  const mm = String(c.backup_minute ?? 0).padStart(2, '0');
-  if ($('#autoTime').value !== `${hh}:${mm}`) $('#autoTime').value = `${hh}:${mm}`;
+  const times = (c.backup_times && c.backup_times.length ? c.backup_times : ['12:00', '18:00', '20:00']);
+  document.querySelectorAll('#autoTimes input, .time-group .time').forEach((inp, i) => {
+    const v = times[i] || '';
+    if (inp.value !== v) inp.value = v;
+  });
 }
 
 function renderLogs() {
@@ -616,9 +618,14 @@ $('#autoSwitch').addEventListener('click', () => {
 $('#growthSwitch').addEventListener('click', () => {
   saveConfig({ auto_growth: !state.config.auto_growth });
 });
-$('#autoTime').addEventListener('change', (ev) => {
-  const [h, m] = ev.target.value.split(':').map(Number);
-  saveConfig({ backup_hour: h || 0, backup_minute: m || 0 });
+document.querySelectorAll('.time-group .time').forEach((inp) => {
+  inp.addEventListener('change', () => {
+    const values = [...document.querySelectorAll('.time-group .time')]
+      .map((el) => el.value)
+      .filter((v) => /^\d{2}:\d{2}$/.test(v));
+    if (!values.length) return renderSettings();
+    saveConfig({ backup_times: values });
+  });
 });
 
 /* ---------------- 启动 ---------------- */

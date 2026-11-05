@@ -54,6 +54,20 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
 要点：柱体必须用**实色**（`#dedee2`），不能用 rgba 半透明——网格线会从柱子里透出来；
 容器要有确定高度（`#chart{height:168px}`），`maintainAspectRatio:false` 依赖它。
 
+## 常驻与调度（2026-11-05 更新）
+
+- **关窗 ≠ 退出**：`windowShouldClose` 里 `orderOut` 隐藏窗口返回 false；
+  `applicationShouldTerminateAfterLastWindowClosed` 返回 false。
+  真退出走托盘菜单「退出签到」或 ⌘Q。
+- **托盘**：NSStatusItem + `status-check.png`（黑勾透明底，isTemplate=true 自动反色）。
+  菜单：显示主窗口 / 立即签到全部 / 退出。托盘「立即签到全部」是先 GET / 拿页面里的
+  token 再 POST /api/checkin，token 轮换后天然兼容。
+- **兜底时刻是数组**：`config.backup_times = ['12:00','18:00','20:00']`，
+  旧的单时刻字段会自动迁移。调度规则：有账号没签 + 已过任一时刻 + 距上次运行
+  ≥10 分钟 → 补签；全签完直接歇着。**10 分钟冷却**是防签失败后每 30 秒轰炸官方接口。
+- **孤儿进程看门狗**：node 每 15s 查 `process.ppid === 1`，外壳被强杀时自己退出，
+  不留占用 4290 的僵尸。
+
 ## 踩过的坑
 
 1. **`[hidden]` 被 CSS 覆盖**：`.modal-mask { display:grid }` 会盖掉 `hidden` 属性，

@@ -18,8 +18,7 @@ const MAX_LOGS = 500;
 
 export const DEFAULT_CONFIG = {
   auto_enabled: true,
-  backup_hour: 12,
-  backup_minute: 0,
+  backup_times: ['12:00', '18:00', '20:00'],
   auto_growth: true,
 };
 
@@ -88,7 +87,21 @@ export const saveAccounts = (list) =>
 
 export function loadConfig() {
   const raw = readJson(CONFIG, {});
-  return { ...DEFAULT_CONFIG, ...(raw && typeof raw === 'object' ? raw : {}) };
+  const cfg = { ...DEFAULT_CONFIG, ...(raw && typeof raw === 'object' ? raw : {}) };
+  // 旧版只有 backup_hour/backup_minute，迁移成数组
+  if (!Array.isArray(cfg.backup_times) || cfg.backup_times.length === 0) {
+    const h = String(cfg.backup_hour ?? 12).padStart(2, '0');
+    const m = String(cfg.backup_minute ?? 0).padStart(2, '0');
+    cfg.backup_times = [`${h}:${m}`];
+  }
+  cfg.backup_times = cfg.backup_times
+    .filter((t) => /^\d{1,2}:\d{2}$/.test(String(t)))
+    .map((t) => {
+      const [h, m] = t.split(':');
+      return `${String(Number(h)).padStart(2, '0')}:${m}`;
+    });
+  if (!cfg.backup_times.length) cfg.backup_times = ['12:00'];
+  return cfg;
 }
 
 export function saveConfig(patch) {
