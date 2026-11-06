@@ -212,6 +212,33 @@ function palette(daily) {
 }
 
 function buildChartConfig(daily, sum) {
+  const avg = daily.length ? daily.reduce((s, d) => s + d.credit, 0) / daily.length : 0;
+  // 平均参考线：虚线 + 右端小标签，让"今天偏高还是偏低"一眼可读
+  const avgLine = {
+    id: 'avgLine',
+    afterDatasetsDraw(chart) {
+      const { ctx, chartArea: area, scales: s } = chart;
+      if (!area || !s.y) return;
+      const y = s.y.getPixelForValue(avg);
+      if (y < area.top + 4 || y > area.bottom - 4) return;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(24,24,27,0.30)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(area.left, y);
+      ctx.lineTo(area.right, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(24,24,27,0.55)';
+      ctx.font = '500 9.5px -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`均值 ${fmtMoney(avg)}`, area.right - 2, y - 3);
+      ctx.restore();
+    },
+  };
+
   return {
     type: 'bar',
     data: {
@@ -221,9 +248,9 @@ function buildChartConfig(daily, sum) {
           data: daily.map((d) => d.credit),
           backgroundColor: palette(daily),
           hoverBackgroundColor: daily.map((_, i) => (i === daily.length - 1 ? '#000' : '#c6c6cc')),
-          borderRadius: 3,
+          borderRadius: { topLeft: 3, topRight: 3, bottomLeft: 0, bottomRight: 0 },
           borderSkipped: false,
-          barPercentage: 0.72,
+          barPercentage: 0.66,
           categoryPercentage: 0.92,
         },
       ],
@@ -232,7 +259,7 @@ function buildChartConfig(daily, sum) {
       responsive: true,
       maintainAspectRatio: false,
       animation: { duration: 320, easing: 'easeOutQuart' },
-      layout: { padding: { top: 8 } },
+      layout: { padding: { top: 12, right: 4 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
@@ -242,16 +269,22 @@ function buildChartConfig(daily, sum) {
           bodyColor: 'rgba(250,250,250,0.72)',
           titleFont: { size: 11.5, weight: '600' },
           bodyFont: { size: 11.5 },
-          padding: 10,
+          padding: 12,
+          titleMarginBottom: 6,
           cornerRadius: 8,
           displayColors: false,
           caretSize: 5,
           callbacks: {
-            title: (items) => items[0]?.label || '',
+            title: (items) => {
+              const [m, d] = String(items[0]?.label || '').split('-');
+              return `${Number(m)} 月 ${Number(d)} 日`;
+            },
             label: (item) => {
               const v = item.parsed.y || 0;
               const share = sum ? Math.round((v / sum) * 100) : 0;
-              return `${fmtMoney(v)} 积分 · 占 ${share}%`;
+              const diff = avg ? v - avg : 0;
+              const vs = diff >= 0 ? `高于均值 ${fmtMoney(diff)}` : `低于均值 ${fmtMoney(-diff)}`;
+              return `${fmtMoney(v)} 积分 · 占 ${share}% · ${vs}`;
             },
           },
         },
@@ -270,12 +303,20 @@ function buildChartConfig(daily, sum) {
         },
         y: {
           beginAtZero: true,
-          grid: { color: 'rgba(24,24,27,0.055)', drawTicks: false },
+          grid: { color: 'rgba(24,24,27,0.05)', drawTicks: false },
           border: { display: false },
-          ticks: { display: false },
+          ticks: {
+            display: true,
+            maxTicksLimit: 3,
+            color: INK_3,
+            font: { size: 9.5 },
+            padding: 8,
+            callback: (v) => fmtMoney(v),
+          },
         },
       },
     },
+    plugins: [avgLine],
   };
 }
 
