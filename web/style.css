@@ -212,8 +212,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.02em; line-height: 
 
 /* 图表 tooltip：白卡片 + 发丝边 + 多层投影（HTML 自绘） */
 .tip-card {
-  position: absolute;
-  transform: translate(-50%, -100%);
+  position: absolute;   /* 定位在 JS 里做（left/top 即卡片左上角），不要再用 transform 偏移 */
   padding: 8px 12px 9px;
   background: var(--card);
   border: 1px solid rgba(24, 24, 27, 0.10);
