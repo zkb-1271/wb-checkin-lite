@@ -348,9 +348,19 @@ function externalTooltip(context) {
 
   const host = container.getBoundingClientRect();
   el.style.opacity = '1';
-  el.style.left = `${Math.min(Math.max(tooltip.caretX, 78), host.width - 78)}px`;
-  // 柱子顶点到容器顶放不下时贴住上沿
-  el.style.top = `${Math.max(tooltip.caretY - 8, 58)}px`;
+
+  // 定位：贴在柱顶右侧（Stripe 式），完全不挡柱子；贴右边时翻到左侧
+  // 注意 caretY 是柱子的几何中心，直接用会压在柱子半腰——要用 element.y（柱顶）
+  const cw = el.offsetWidth;
+  const ch = el.offsetHeight;
+  const barTopY = point.element ? point.element.y : tooltip.caretY;
+  const anchorX = point.element ? point.element.x : tooltip.caretX;
+  let left = anchorX + 12;
+  if (left + cw > host.width - 4) left = anchorX - cw - 12;
+  let top = barTopY - 12;
+  top = Math.min(Math.max(top, 4), host.height - ch - 4);
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
 }
 
 /* ---------------- 渲染：趋势 ---------------- */
