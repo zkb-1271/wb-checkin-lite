@@ -355,8 +355,11 @@ function externalTooltip(context) {
   const ch = el.offsetHeight;
   const barTopY = point.element ? point.element.y : tooltip.caretY;
   const anchorX = point.element ? point.element.x : tooltip.caretX;
-  let left = anchorX + 12;
-  if (left + cw > host.width - 4) left = anchorX - cw - 12;
+  // 贴柱子"边缘"而不是中心：右半宽 + 8px，翻面同理，卡片始终黏在柱边
+  const half = point.element && point.element.width ? point.element.width / 2 : 8;
+  let left = anchorX + half + 8;
+  if (left + cw > host.width - 4) left = anchorX - half - 8 - cw;
+  left = Math.min(Math.max(left, 4), host.width - cw - 4);
   let top = barTopY - 12;
   top = Math.min(Math.max(top, 4), host.height - ch - 4);
   el.style.left = `${left}px`;
