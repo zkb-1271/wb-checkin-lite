@@ -154,8 +154,6 @@ final class App: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "显示主窗口", action: #selector(showMainWindow), keyEquivalent: "")
         menu.addItem(withTitle: "立即签到全部", action: #selector(signAllNow), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "退出签到", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = menu
         statusItem = item
         dbg("menu set, statusItem stored")

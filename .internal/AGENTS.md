@@ -67,7 +67,8 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
 - **托盘**：NSStatusItem +（运行时类是 `NSSceneStatusItem`；macOS 26 上
   **CGWindowList 看不到它**，别用窗口列表验证托盘是否存在——启动日志
   `/tmp/wb-tray-debug.log` 里有 `menu set` 即创建成功） `status-check.png`（黑勾透明底，isTemplate=true 自动反色）。
-  菜单：显示主窗口 / 立即签到全部 / 退出。托盘「立即签到全部」是先 GET / 拿页面里的
+  菜单只有：显示主窗口 / 立即签到全部（2026-11-06 用户要求删掉「退出签到」；
+真退出 = 窗口聚焦时 ⌘Q，或活动监视器）。托盘「立即签到全部」是先 GET / 拿页面里的
   token 再 POST /api/checkin，token 轮换后天然兼容。
 - **兜底时刻是数组**：`config.backup_times = ['12:00','18:00','20:00']`，
   旧的单时刻字段会自动迁移。调度规则：有账号没签 + 已过任一时刻 + 距上次运行
