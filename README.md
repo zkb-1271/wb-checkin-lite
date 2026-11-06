@@ -29,7 +29,8 @@ cp -R dist/签到.app /Applications/
 
 ## 数据在哪
 
-与 WB-Checkin 共用 `~/.wb-checkin/`：
+数据在 `~/.wb-checkin/`（原 WB-Checkin 的数据目录，旧 App 已于 2026-11-06 删除，
+本工具是唯一使用者）：
 
 | 文件 | 用途 |
 | --- | --- |
