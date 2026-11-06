@@ -209,6 +209,26 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.02em; line-height: 
 .trend-top .stat-num { font-size: 24px; }
 
 #chart { position: relative; height: 168px; }
+
+/* 图表 tooltip：白卡片 + 发丝边 + 多层投影（HTML 自绘） */
+.tip-card {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 8px 12px 9px;
+  background: var(--card);
+  border: 1px solid rgba(24, 24, 27, 0.10);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04), 0 8px 24px -4px rgba(24, 24, 27, 0.14);
+  pointer-events: none;
+  z-index: 5;
+  min-width: 116px;
+  opacity: 0;
+  transition: opacity 140ms var(--ease);
+}
+.tip-date { font-size: 10.5px; color: var(--ink-3); letter-spacing: 0.02em; margin-bottom: 2px; }
+.tip-val { font-size: 15px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tip-val small { font-size: 10.5px; font-weight: 400; color: var(--ink-3); margin-left: 3px; letter-spacing: 0; }
+.tip-sub { font-size: 11px; color: var(--ink-2); margin-top: 2px; }
 .chart-skeleton { height: 168px; border-radius: 6px; background: linear-gradient(100deg, transparent 20%, rgba(24,24,27,0.035) 40%, transparent 60%) 0 0 / 220% 100%; animation: shimmer 1.4s ease-in-out infinite; }
 
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }

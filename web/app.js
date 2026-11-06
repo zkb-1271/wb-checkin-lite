@@ -211,8 +211,11 @@ function palette(daily) {
   return daily.map((_, i) => (i === daily.length - 1 ? INK : '#dedee2'));
 }
 
+const calcAvg = (daily) =>
+  daily.length ? daily.reduce((s, d) => s + d.credit, 0) / daily.length : 0;
+
 function buildChartConfig(daily, sum) {
-  const avg = daily.length ? daily.reduce((s, d) => s + d.credit, 0) / daily.length : 0;
+  const avg = calcAvg(daily);
   // 平均参考线：虚线 + 右端小标签，让"今天偏高还是偏低"一眼可读
   const avgLine = {
     id: 'avgLine',
@@ -263,31 +266,7 @@ function buildChartConfig(daily, sum) {
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { display: false },
-        tooltip: {
-          backgroundColor: INK,
-          titleColor: '#fafafa',
-          bodyColor: 'rgba(250,250,250,0.72)',
-          titleFont: { size: 11.5, weight: '600' },
-          bodyFont: { size: 11.5 },
-          padding: 12,
-          titleMarginBottom: 6,
-          cornerRadius: 8,
-          displayColors: false,
-          caretSize: 5,
-          callbacks: {
-            title: (items) => {
-              const [m, d] = String(items[0]?.label || '').split('-');
-              return `${Number(m)} 月 ${Number(d)} 日`;
-            },
-            label: (item) => {
-              const v = item.parsed.y || 0;
-              const share = sum ? Math.round((v / sum) * 100) : 0;
-              const diff = avg ? v - avg : 0;
-              const vs = diff >= 0 ? `高于均值 ${fmtMoney(diff)}` : `低于均值 ${fmtMoney(-diff)}`;
-              return `${fmtMoney(v)} 积分 · 占 ${share}% · ${vs}`;
-            },
-          },
-        },
+        tooltip: { enabled: false, external: externalTooltip, position: 'nearest' },
       },
       scales: {
         x: {
@@ -322,12 +301,56 @@ function buildChartConfig(daily, sum) {
 
 function updateChart(chart, daily, sum) {
   chart.data.labels = daily.map((d) => d.date.slice(5));
+  const avg = calcAvg(daily);
+  chart.$sum = sum;
+  chart.$avg = avg;
   chart.data.datasets[0].data = daily.map((d) => d.credit);
   chart.data.datasets[0].backgroundColor = palette(daily);
   chart.data.datasets[0].hoverBackgroundColor = daily.map((_, i) =>
     i === daily.length - 1 ? '#000' : '#c6c6cc'
   );
   chart.update();
+}
+
+/**
+ * HTML 自绘 tooltip（替代 Chart.js 画布黑块）：
+ * 白卡片 + 发丝边 + 多层柔和投影，与整站设计语言一致。
+ * caretX/caretY 是相对 canvas 的数据点坐标，直接映射到 #chart 容器。
+ */
+function externalTooltip(context) {
+  const { chart, tooltip } = context;
+  const container = chart.canvas.parentElement;
+  let el = container.querySelector('.tip-card');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'tip-card';
+    container.appendChild(el);
+  }
+  if (tooltip.opacity === 0) {
+    el.style.opacity = '0';
+    return;
+  }
+  const point = tooltip.dataPoints?.[0];
+  if (!point) return;
+
+  const v = point.parsed.y || 0;
+  const total = chart.$sum || 0;
+  const share = total ? Math.round((v / total) * 100) : 0;
+  const avg = chart.$avg || 0;
+  const diff = avg ? v - avg : 0;
+  const vs = !avg ? '' : diff >= 0 ? `高于均值 ${fmtMoney(diff)}` : `低于均值 ${fmtMoney(-diff)}`;
+  const [m, d] = String(point.label || '').split('-');
+
+  el.innerHTML = `
+    <div class="tip-date">${Number(m)} 月 ${Number(d)} 日</div>
+    <div class="tip-val">${fmtMoney(v)}<small>积分</small></div>
+    <div class="tip-sub">占 ${share}%${vs ? ` · ${vs}` : ''}</div>`;
+
+  const host = container.getBoundingClientRect();
+  el.style.opacity = '1';
+  el.style.left = `${Math.min(Math.max(tooltip.caretX, 78), host.width - 78)}px`;
+  // 柱子顶点到容器顶放不下时贴住上沿
+  el.style.top = `${Math.max(tooltip.caretY - 8, 58)}px`;
 }
 
 /* ---------------- 渲染：趋势 ---------------- */
@@ -364,9 +387,29 @@ function renderTrend() {
     $('#chart').innerHTML = '';
     $('#chart').appendChild(canvas);
     state.chart = new Chart(canvas, buildChartConfig(daily, sum));
+    state.chart.$sum = sum;
+    state.chart.$avg = calcAvg(daily);
   } else {
     updateChart(state.chart, daily, sum);
   }
+  // 调试：?tipdemo 强制显示一张 tooltip（验样式用）
+  if (new URLSearchParams(location.search).has('tipdemo') && state.chart) {
+    const i = Math.min(3, daily.length - 1);
+    const d = daily[i];
+    if (d) {
+      const { left, width } = state.chart.chartArea;
+      externalTooltip({
+        chart: state.chart,
+        tooltip: {
+          opacity: 1,
+          dataPoints: [{ parsed: { y: d.credit }, label: d.date.slice(5) }],
+          caretX: left + (width * (i + 0.5)) / daily.length,
+          caretY: state.chart.scales.y.getPixelForValue(d.credit),
+        },
+      });
+    }
+  }
+
   const rows = (t.accounts || [])
     .map((acc) => {
       const a = state.accounts.find((x) => x.id === acc.id);
