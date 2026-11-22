@@ -194,22 +194,35 @@ final class App: NSObject, NSApplicationDelegate {
             done()
             return
         }
-        guard
+        // 首选：随包分发的独立服务（bun --compile，朋友机器零依赖）
+        var executable: URL?
+        var arguments: [String] = []
+        var customEnv: [String: String]?
+
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("checkin-server-arm64"),
+           FileManager.default.isExecutableFile(atPath: bundled.path) {
+            executable = bundled
+        } else if
             let node = findNode(),
-            let script = Bundle.main.resourceURL?
-                .appendingPathComponent("app/server/index.mjs"),
-            FileManager.default.fileExists(atPath: script.path)
-        else {
-            showError("找不到 Node 运行时或服务脚本，无法启动本地服务。")
+            let script = Bundle.main.resourceURL?.appendingPathComponent("app/server/index.mjs"),
+            FileManager.default.fileExists(atPath: script.path) {
+            // 开发回退：系统 node + 源码脚本
+            executable = node
+            arguments = [script.path]
+            var env = ProcessInfo.processInfo.environment
+            env["PATH"] = "\(node.deletingLastPathComponent().path):/usr/bin:/bin:/usr/sbin:/sbin"
+            customEnv = env
+        }
+
+        guard let executableURL = executable else {
+            showError("找不到本地服务（内置服务二进制和 Node 都不可用）。")
             return
         }
 
         let p = Process()
-        p.executableURL = node
-        p.arguments = [script.path]
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "\(node.deletingLastPathComponent().path):/usr/bin:/bin:/usr/sbin:/sbin"
-        p.environment = env
+        p.executableURL = executableURL
+        p.arguments = arguments
+        p.environment = customEnv ?? ProcessInfo.processInfo.environment
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
 

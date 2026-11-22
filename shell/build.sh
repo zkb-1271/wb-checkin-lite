@@ -22,9 +22,15 @@ rm -f AppIcon.iconset/icon_64x64*.png AppIcon.iconset/icon_1024x1024*.png
 iconutil -c icns AppIcon.iconset -o "$OUT/Contents/Resources/AppIcon.icns"
 cp AppIcon.iconset/status-check*.png "$OUT/Contents/Resources/" 2>/dev/null || true
 
+echo "→ 编译独立服务（bun --compile，朋友机器零依赖）"
+BUN="$HOME/.bun/bin/bun"
+command -v bun >/dev/null && BUN="$(command -v bun)"
+"$BUN" build --compile --target=bun-darwin-arm64 ../server/index.mjs --outfile checkin-server-arm64 >/dev/null
+
 echo "→ 打包服务与前端"
 rsync -a --exclude '*.tmp-*' "$ROOT/server" "$OUT/Contents/Resources/app/"
 rsync -a "$ROOT/web" "$OUT/Contents/Resources/app/"
+cp checkin-server-arm64 "$OUT/Contents/Resources/" 2>/dev/null || echo "⚠️ 服务二进制缺失"
 
 cat > "$OUT/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

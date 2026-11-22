@@ -17,7 +17,16 @@ import * as growth from './lib/growth.mjs';
 import * as oauth from './lib/oauth.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WEB = path.join(__dirname, '..', 'web');
+// 开发：node server/index.mjs →  ../web
+// 编译单文件（bun --compile）：import.meta.url 是虚拟路径，改从可执行文件旁找 web/
+const WEB_CANDIDATES = [
+  path.join(__dirname, '..', 'web'),
+  path.join(path.dirname(process.execPath), 'app', 'web'),
+  path.join(path.dirname(process.execPath), 'web'),
+];
+const WEB = WEB_CANDIDATES.find((dir) => {
+  try { return fs.existsSync(path.join(dir, 'index.html')); } catch { return false; }
+}) ?? WEB_CANDIDATES[0];
 const PORT = Number(process.env.PORT || 4290);
 const TOKEN = randomUUID();
 

@@ -10,6 +10,14 @@ WB-Checkin（第三方签到 App）的重做版。原版是 Tauri + React，功�
 
 ## 环境事实
 
+- **分享版（2026-11-22 起）**：服务端用 `bun build --compile` 编译成独立二进制
+  （`Resources/checkin-server-arm64`，arm64，~89MB），外壳优先 spawn 它，
+  node 只是开发回退。朋友机器零依赖。
+- 坑：编译后 `import.meta.url` 是 Bun 虚拟路径，**web 目录要从
+  `process.execPath` 旁找**（`Resources/app/web`），按 `__dirname` 找必 404。
+- 编译用 bun ≥1.4（`~/.bun/bin/bun`），两条 target 命令在 build.sh 里。
+- 外壳本身只编了 arm64，Intel Mac 跑不了（要支持得做 universal binary）。
+
 - 旧 WB-Checkin（Tauri 版）已于 2026-11-06 验证通过后删除（App + 源码仓库 + 备份）；
   其逆向接口的成文记录保留在 `.internal/接口笔记.md`。
 - 本机没有别的程序再写 `~/.wb-checkin/`，文件锁仍保留（防御性）。
