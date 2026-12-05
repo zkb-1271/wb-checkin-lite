@@ -435,6 +435,189 @@ function renderTrend() {
   $('#trendMeta').textContent = `更新于 ${timeOf(t.ts)}`;
 }
 
+
+/* ---------------- 渲染：积分到期（未来 7 天，按账号堆叠） ---------------- */
+
+const EXPIRY_SHADES = ['#18181b', '#8a8a94', '#c9c9d0', '#dedee2', '#a8a8b2', '#6b6b74'];
+
+function renderExpiry() {
+  const chartBox = $('#expiryChart');
+  const table = $('#expiryTable');
+  const empty = $('#expiryEmpty');
+  const legend = $('#expiryLegend');
+  const meta = $('#expiryMeta');
+
+  // 收集：未来 7 天内到期、剩余量 > 0 的积分包
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const end = startToday + 7 * 86400000;
+  const rows = [];
+  const accounts = [];
+  for (const a of state.accounts) {
+    const c = state.credits[a.id];
+    if (!c || !c.ok) continue;
+    for (const p of c.packages || []) {
+      if (!p.expiresAtMs || p.remain <= 0) continue;
+      if (p.expiresAtMs < startToday || p.expiresAtMs >= end) continue;
+      rows.push({ account: a, pack: p });
+      if (!accounts.find((x) => x.id === a.id)) accounts.push(a);
+    }
+  }
+  rows.sort((x, y) => x.pack.expiresAtMs - y.pack.expiresAtMs);
+
+  // 调试：?expdemo 造一批演示数据（仅验样式）
+  if (new URLSearchParams(location.search).has('expdemo') && rows.length === 0) {
+    const fake = state.accounts.slice(0, 3);
+    const base = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    [[0, 0, 200], [2, 1, 480], [2, 2, 120], [5, 0, 60], [6, 1, 300]].forEach(([d, ai, amt], k) => {
+      const a = fake[ai];
+      if (!a) return;
+      rows.push({
+        account: a,
+        pack: { name: `演示积分包 ${k + 1}`, remain: amt, expiresAtMs: base + (d + 1) * 86400000 - 60000, expiresAt: '' },
+      });
+      if (!accounts.find((x) => x.id === a.id)) accounts.push(a);
+    });
+  }
+
+  if (!rows.length) {
+    // 空态：藏图表和表格
+    chartBox.style.display = 'none';
+    legend.style.display = 'none';
+    table.innerHTML = '';
+    empty.hidden = false;
+    meta.textContent = '';
+    if (state.expiryChart) { state.expiryChart.destroy(); state.expiryChart = null; }
+    return;
+  }
+  chartBox.style.display = '';
+  legend.style.display = '';
+  empty.hidden = true;
+
+  // 7 天的 x 轴（连续日期，哪怕当天没有到期的）
+  const dayKeys = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(startToday + i * 86400000);
+    dayKeys.push(`${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  }
+  const dayIdx = Object.fromEntries(dayKeys.map((k, i) => [k, i]));
+
+  const datasets = accounts.map((a, i) => ({
+    label: maskName(a),
+    data: dayKeys.map((k) => {
+      let sum = 0;
+      for (const r of rows) {
+        const t = r.pack.expiresAtMs;
+        const d = new Date(t);
+        const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        if (key === k && r.account.id === a.id) sum += r.pack.remain;
+      }
+      return Math.round(sum * 100) / 100;
+    }),
+    backgroundColor: EXPIRY_SHADES[i % EXPIRY_SHADES.length],
+    hoverBackgroundColor: EXPIRY_SHADES[i % EXPIRY_SHADES.length],
+    borderRadius: 2,
+    barPercentage: 0.62,
+    categoryPercentage: 0.9,
+  }));
+
+  legend.innerHTML = accounts
+    .map((a, i) => `<span><i style="background:${EXPIRY_SHADES[i % EXPIRY_SHADES.length]}"></i>${esc(maskName(a))}</span>`)
+    .join('');
+
+  const totalExp = rows.reduce((acc, r) => acc + r.pack.remain, 0);
+  meta.textContent = `未来 7 天 ${fmtMoney(totalExp)} 积分到期 · ${rows.length} 个包`;
+
+  if (state.expiryChart) { state.expiryChart.destroy(); state.expiryChart = null; }
+  const canvas = document.createElement('canvas');
+  chartBox.innerHTML = '';
+  chartBox.appendChild(canvas);
+  state.expiryChart = new Chart(canvas, {
+    type: 'bar',
+    data: { labels: dayKeys, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 320, easing: 'easeOutQuart' },
+      layout: { padding: { top: 12, right: 4 } },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { enabled: false, external: stackedTooltip, position: 'nearest' },
+      },
+      scales: {
+        x: {
+          stacked: true,
+          grid: { display: false },
+          border: { display: false },
+          ticks: { color: INK_3, font: { size: 10 }, maxRotation: 0 },
+        },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          grid: { color: 'rgba(24,24,27,0.05)', drawTicks: false },
+          border: { display: false },
+          ticks: { display: true, maxTicksLimit: 3, color: INK_3, font: { size: 9.5 }, padding: 8, callback: (v) => fmtMoney(v) },
+        },
+      },
+    },
+  });
+
+  // 明细表：按到期时间排序
+  table.innerHTML = `<thead><tr><th>账号</th><th>积分包</th><th>到期数量</th><th>到期时间</th></tr></thead><tbody>${rows
+    .map(
+      (r) => `<tr>
+        <td>${esc(maskName(r.account))}</td>
+        <td>${esc(r.pack.name)}</td>
+        <td>${fmtMoney(r.pack.remain)}</td>
+        <td>${esc(r.pack.expiresAt || '')}</td>
+      </tr>`
+    )
+    .join('')}</tbody>`;
+}
+
+/** 堆叠柱的 tooltip：列出当天各账号到期量 + 合计，锚在柱群顶端 */
+function stackedTooltip(context) {
+  const { chart, tooltip } = context;
+  const container = chart.canvas.parentElement;
+  let el = container.querySelector('.tip-card');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'tip-card';
+    container.appendChild(el);
+  }
+  if (tooltip.opacity === 0) {
+    el.style.opacity = '0';
+    return;
+  }
+  const points = (tooltip.dataPoints || []).filter((dp) => dp.parsed.y > 0);
+  if (!points.length) {
+    el.style.opacity = '0';
+    return;
+  }
+  const total = points.reduce((s, dp) => s + dp.parsed.y, 0);
+  const lines = points
+    .map((dp) => `<div class="tip-sub">${esc(dp.dataset.label)} · ${fmtMoney(dp.parsed.y)}</div>`)
+    .join('');
+  const label = String(points[0].label || '');
+  el.innerHTML = `
+    <div class="tip-date">${label} 到期</div>
+    <div class="tip-val">${fmtMoney(total)}<small>积分</small></div>
+    ${lines}`;
+
+  const host = container.getBoundingClientRect();
+  el.style.opacity = '1';
+  const cw = el.offsetWidth;
+  const ch = el.offsetHeight;
+  const minY = Math.min(...points.map((dp) => (dp.element ? dp.element.y : tooltip.caretY)));
+  let left = tooltip.caretX - cw / 2;
+  left = Math.min(Math.max(left, 4), host.width - cw - 4);
+  let top = minY - ch - 8;
+  top = Math.min(Math.max(top, 4), host.height - ch - 4);
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+}
+
 /* ---------------- 渲染：设置与日志 ---------------- */
 
 function renderSettings() {
@@ -474,6 +657,7 @@ function renderAll() {
   renderAccounts();
   renderTasks();
   renderTrend();
+  renderExpiry();
   renderSettings();
   renderLogs();
 }
@@ -493,6 +677,7 @@ async function refreshCredits({ silent = false } = {}) {
     absorb(r.state);
     renderHero();
     renderAccounts();
+    renderExpiry();
     if (!silent) toast('积分已刷新');
   } catch (e) {
     if (!silent) toast(`积分刷新失败：${e.message}`);

@@ -38,6 +38,23 @@ function webHeaders(a) {
   };
 }
 
+/** 到期时间归一化成毫秒时间戳；解析不了返回 null。
+ *  实测格式 "2026-12-31 23:59:59"，另有 ISO / 纯数字的可能。 */
+function parseExpiryMs(v) {
+  if (v == null) return null;
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    return v > 1e12 ? v : v < 1e10 ? v * 1000 : null;
+  }
+  const text = String(v).trim();
+  if (!text) return null;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(text)) {
+    const t = Date.parse(text.replace(' ', 'T'));
+    return Number.isNaN(t) ? null : t;
+  }
+  const t = Date.parse(text);
+  return Number.isNaN(t) ? null : t;
+}
+
 const num = (v) => {
   const n = typeof v === 'string' ? Number(v.trim()) : Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -98,6 +115,7 @@ export async function fetchCredits(a) {
   const packages = (summary.data?.Packages || []).map((p) => {
     const code = p.PackageCode || '';
     const m = meta.get(code) || {};
+    const expireRaw = m.expiresAt || '';
     return {
       code,
       name: m.name || code || '积分包',
@@ -105,7 +123,8 @@ export async function fetchCredits(a) {
       remain: num(p.CycleRemainCapacity),
       used: num(p.CycleUsedCapacity),
       unit: p.CapacityUnit || 'credits',
-      expiresAt: m.expiresAt || '',
+      expiresAt: expireRaw,
+      expiresAtMs: parseExpiryMs(expireRaw),
     };
   });
 
