@@ -207,10 +207,10 @@ function renderTasks() {
 /* ---------------- Chart.js：条形趋势 ---------------- */
 
 const INK = '#18181b';
-const INK_3 = '#a1a1aa';
+const INK_3 = '#737373';  // kb 口径对齐 2026-11-29：a11y 4.5:1
 
 function palette(daily) {
-  return daily.map((_, i) => (i === daily.length - 1 ? INK : '#dedee2'));
+  return daily.map((_, i) => (i === daily.length - 1 ? INK : '#e4e4e7'));
 }
 
 const calcAvg = (daily) =>
@@ -252,10 +252,10 @@ function buildChartConfig(daily, sum) {
         {
           data: daily.map((d) => d.credit),
           backgroundColor: palette(daily),
-          hoverBackgroundColor: daily.map((_, i) => (i === daily.length - 1 ? '#000' : '#c6c6cc')),
+          hoverBackgroundColor: daily.map((_, i) => (i === daily.length - 1 ? '#000' : '#d4d4d8')),
           borderRadius: { topLeft: 3, topRight: 3, bottomLeft: 0, bottomRight: 0 },
           borderSkipped: false,
-          barPercentage: 0.66,
+          barPercentage: 0.72,
           categoryPercentage: 0.92,
         },
       ],
@@ -276,7 +276,7 @@ function buildChartConfig(daily, sum) {
           border: { display: false },
           ticks: {
             color: INK_3,
-            font: { size: 10 },
+            font: { size: 12 },
             maxRotation: 0,
             autoSkip: true,
             autoSkipPadding: 14,
@@ -284,13 +284,13 @@ function buildChartConfig(daily, sum) {
         },
         y: {
           beginAtZero: true,
-          grid: { color: 'rgba(24,24,27,0.05)', drawTicks: false },
+          grid: { color: 'rgba(24,24,27,0.09)', drawTicks: false },
           border: { display: false },
           ticks: {
             display: true,
             maxTicksLimit: 3,
             color: INK_3,
-            font: { size: 9.5 },
+            font: { size: 11 },
             padding: 8,
             callback: (v) => fmtMoney(v),
           },
@@ -309,7 +309,7 @@ function updateChart(chart, daily, sum) {
   chart.data.datasets[0].data = daily.map((d) => d.credit);
   chart.data.datasets[0].backgroundColor = palette(daily);
   chart.data.datasets[0].hoverBackgroundColor = daily.map((_, i) =>
-    i === daily.length - 1 ? '#000' : '#c6c6cc'
+    i === daily.length - 1 ? '#000' : '#d4d4d8'
   );
   chart.update();
 }
@@ -440,7 +440,7 @@ function renderTrend() {
 
 /* ---------------- 渲染：积分到期（未来 7 天，按账号堆叠） ---------------- */
 
-const EXPIRY_SHADES = ['#18181b', '#8a8a94', '#c9c9d0', '#dedee2', '#a8a8b2', '#6b6b74'];
+const EXPIRY_SHADES = ['#18181b', '#8a8a94', '#c9c9d0', '#e4e4e7', '#a8a8b2', '#6b6b74'];
 
 function renderExpiry() {
   const chartBox = $('#expiryChart');
@@ -554,14 +554,14 @@ function renderExpiry() {
           stacked: true,
           grid: { display: false },
           border: { display: false },
-          ticks: { color: INK_3, font: { size: 10 }, maxRotation: 0 },
+          ticks: { color: INK_3, font: { size: 12 }, maxRotation: 0 },
         },
         y: {
           stacked: true,
           beginAtZero: true,
-          grid: { color: 'rgba(24,24,27,0.05)', drawTicks: false },
+          grid: { color: 'rgba(24,24,27,0.09)', drawTicks: false },
           border: { display: false },
-          ticks: { display: true, maxTicksLimit: 3, color: INK_3, font: { size: 9.5 }, padding: 8, callback: (v) => fmtMoney(v) },
+          ticks: { display: true, maxTicksLimit: 3, color: INK_3, font: { size: 11 }, padding: 8, callback: (v) => fmtMoney(v) },
         },
       },
     },
