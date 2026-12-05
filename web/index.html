@@ -90,7 +90,13 @@
     <section class="block" id="expiryBlock">
       <div class="block-head">
         <h2>积分到期</h2>
-        <span class="block-meta" id="expiryMeta"></span>
+        <div class="block-right">
+          <span class="block-meta" id="expiryMeta"></span>
+          <div class="seg" id="expiryRange" role="tablist">
+            <button data-expiry-range="7" aria-selected="true">7 天</button>
+            <button data-expiry-range="14">14 天</button>
+          </div>
+        </div>
       </div>
       <div class="card expiry">
         <div class="legend" id="expiryLegend"></div>

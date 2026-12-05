@@ -11,7 +11,9 @@ const state = {
   trend: null,
   selectedTaskAccount: null,
   trendRange: 14,
+  expiryRange: 7,
   chart: null,
+  expiryChart: null,
   busy: false,
 };
 
@@ -449,8 +451,9 @@ function renderExpiry() {
 
   // 收集：未来 7 天内到期、剩余量 > 0 的积分包
   const now = new Date();
+  const days = state.expiryRange === 14 ? 14 : 7;
   const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const end = startToday + 7 * 86400000;
+  const end = startToday + days * 86400000;
   const rows = [];
   const accounts = [];
   for (const a of state.accounts) {
@@ -481,6 +484,7 @@ function renderExpiry() {
   }
 
   if (!rows.length) {
+    empty.innerHTML = `<strong>未来 ${days} 天没有积分到期</strong>当前范围内没有要过期的积分包`;
     // 空态：藏图表和表格
     chartBox.style.display = 'none';
     legend.style.display = 'none';
@@ -496,7 +500,7 @@ function renderExpiry() {
 
   // 7 天的 x 轴（连续日期，哪怕当天没有到期的）
   const dayKeys = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < days; i++) {
     const d = new Date(startToday + i * 86400000);
     dayKeys.push(`${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
   }
@@ -526,7 +530,7 @@ function renderExpiry() {
     .join('');
 
   const totalExp = rows.reduce((acc, r) => acc + r.pack.remain, 0);
-  meta.textContent = `未来 7 天 ${fmtMoney(totalExp)} 积分到期 · ${rows.length} 个包`;
+  meta.textContent = `未来 ${days} 天 ${fmtMoney(totalExp)} 积分到期 · ${rows.length} 个包`;
 
   if (state.expiryChart) { state.expiryChart.destroy(); state.expiryChart = null; }
   const canvas = document.createElement('canvas');
@@ -818,6 +822,16 @@ $('#refreshCredits').addEventListener('click', () => refreshCredits());
 $('#addAccount').addEventListener('click', startLogin);
 $('#trendRefresh').addEventListener('click', () => loadTrend(true));
 
+$('#expiryRange').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-expiry-range]');
+  if (!btn) return;
+  state.expiryRange = Number(btn.dataset.expiryRange);
+  $('#expiryRange')
+    .querySelectorAll('button')
+    .forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+  renderExpiry();
+});
+
 $('#trendRange').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-range]');
   if (!btn) return;
@@ -913,6 +927,14 @@ document.querySelectorAll('.time-group .time').forEach((inp) => {
 /* ---------------- 启动 ---------------- */
 
 (async () => {
+  // 调试：?exprange=14 直接以 14 天窗口渲染
+  const wantRange = Number(new URLSearchParams(location.search).get('exprange'));
+  if (wantRange === 14 || wantRange === 7) {
+    state.expiryRange = wantRange;
+    document.querySelectorAll('#expiryRange button').forEach((b) =>
+      b.setAttribute('aria-selected', String(Number(b.dataset.expiryRange) === wantRange))
+    );
+  }
   try {
     await loadState();
   } catch (e) {
