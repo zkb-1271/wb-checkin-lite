@@ -451,7 +451,7 @@ function renderExpiry() {
 
   // 收集：未来 7 天内到期、剩余量 > 0 的积分包
   const now = new Date();
-  const days = state.expiryRange === 14 ? 14 : 7;
+  const days = [7, 14, 30].includes(state.expiryRange) ? state.expiryRange : 7;
   const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const end = startToday + days * 86400000;
   const rows = [];
@@ -481,6 +481,36 @@ function renderExpiry() {
       });
       if (!accounts.find((x) => x.id === a.id)) accounts.push(a);
     });
+  }
+
+  // 最近到期（不限窗口）：标题下方常驻一行，窗口再短也能看到下一笔
+  const note = $('#expiryNote');
+  const future = [];
+  for (const a of state.accounts) {
+    const c = state.credits[a.id];
+    if (!c || !c.ok) continue;
+    for (const p of c.packages || []) {
+      if (!p.expiresAtMs || p.remain <= 0) continue;
+      if (p.expiresAtMs < startToday) continue;
+      future.push({ ms: p.expiresAtMs, remain: p.remain });
+    }
+  }
+  // 最近那一天的「合计」：多个账号同一天到期要加在一起
+  const nearestMs = future.length ? Math.min(...future.map((f) => f.ms)) : null;
+  if (nearestMs != null) {
+    const d = new Date(nearestMs);
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayEnd = dayStart + 86400000;
+    const sameDay = future.filter((f) => f.ms >= dayStart && f.ms < dayEnd);
+    const sum = sameDay.reduce((acc, f) => acc + f.remain, 0);
+    const inDays = Math.ceil((nearestMs - Date.now()) / 86400000);
+    const dayText = inDays <= 0 ? '今天' : `${inDays} 天后`;
+    const packText = sameDay.length > 1 ? ` · ${sameDay.length} 个包` : '';
+    note.innerHTML = `最近到期 <b>${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}</b> · ${dayText} · ${fmtMoney(sum)} 积分${packText}`;
+    note.classList.toggle('is-soon', inDays <= 7);
+    note.hidden = false;
+  } else {
+    note.hidden = true;
   }
 
   if (!rows.length) {
@@ -929,7 +959,7 @@ document.querySelectorAll('.time-group .time').forEach((inp) => {
 (async () => {
   // 调试：?exprange=14 直接以 14 天窗口渲染
   const wantRange = Number(new URLSearchParams(location.search).get('exprange'));
-  if (wantRange === 14 || wantRange === 7) {
+  if ([7, 14, 30].includes(wantRange)) {
     state.expiryRange = wantRange;
     document.querySelectorAll('#expiryRange button').forEach((b) =>
       b.setAttribute('aria-selected', String(Number(b.dataset.expiryRange) === wantRange))

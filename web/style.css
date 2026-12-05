@@ -237,6 +237,9 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.02em; line-height: 
 .seg button[aria-selected="true"] { background: var(--ink); color: #fafafa; }
 
 .expiry { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.expiry-note { font-size: 11.5px; color: var(--ink-3); margin-bottom: -4px; }
+.expiry-note b { font-weight: 500; color: var(--ink-2); }
+.expiry-note.is-soon b { color: var(--warn); }
 #expiryChart { position: relative; height: 140px; }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-2); }
