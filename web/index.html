@@ -138,9 +138,9 @@
             <div class="srow-desc">到这些时刻各守一次，覆盖当天漏签；某个时刻签失败了，下一个时刻会自动补。已签过再调只会返回「已签到」。</div>
           </div>
           <div class="time-group">
-            <input class="time" data-slot="0" type="time" step="60" />
-            <input class="time" data-slot="1" type="time" step="60" />
-            <input class="time" data-slot="2" type="time" step="60" />
+            <button class="time" data-slot="0" type="button">12:00</button>
+            <button class="time" data-slot="1" type="button">18:00</button>
+            <button class="time" data-slot="2" type="button">20:00</button>
           </div>
         </div>
         <div class="srow">
@@ -177,6 +177,26 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
+
+<div class="time-pop" id="timePop" hidden role="dialog" aria-label="调整兜底时刻">
+  <div class="time-pop-row">
+    <span class="time-pop-label">时</span>
+    <button class="stepper" data-step="hour:-1" type="button" aria-label="减一小时">−</button>
+    <input class="time-pop-num" id="tpHour" type="number" min="0" max="23" inputmode="numeric" />
+    <button class="stepper" data-step="hour:1" type="button" aria-label="加一小时">+</button>
+  </div>
+  <div class="time-pop-colon">:</div>
+  <div class="time-pop-row">
+    <span class="time-pop-label">分</span>
+    <button class="stepper" data-step="minute:-1" type="button" aria-label="减一分钟">−</button>
+    <input class="time-pop-num" id="tpMinute" type="number" min="0" max="59" inputmode="numeric" />
+    <button class="stepper" data-step="minute:1" type="button" aria-label="加一分钟">+</button>
+  </div>
+  <div class="time-pop-foot">
+    <button class="btn btn-mini" id="tpCancel" type="button">取消</button>
+    <button class="btn btn-mini btn-primary" id="tpOk" type="button">确定</button>
+  </div>
+</div>
 <script src="/vendor/chart.umd.min.js"></script>
 <script src="/app.js"></script>
 </body>

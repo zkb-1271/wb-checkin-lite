@@ -662,9 +662,9 @@ function renderSettings() {
   $('#autoSwitch').setAttribute('aria-checked', String(on));
   $('#growthSwitch').setAttribute('aria-checked', String(Boolean(c.auto_growth)));
   const times = (c.backup_times && c.backup_times.length ? c.backup_times : ['12:00', '18:00', '20:00']);
-  document.querySelectorAll('#autoTimes input, .time-group .time').forEach((inp, i) => {
+  document.querySelectorAll('.time-group .time').forEach((el, i) => {
     const v = times[i] || '';
-    if (inp.value !== v) inp.value = v;
+    if (el.textContent !== v) el.textContent = v;
   });
 }
 
@@ -946,15 +946,126 @@ $('#autoSwitch').addEventListener('click', () => {
 $('#growthSwitch').addEventListener('click', () => {
   saveConfig({ auto_growth: !state.config.auto_growth });
 });
-document.querySelectorAll('.time-group .time').forEach((inp) => {
-  inp.addEventListener('change', () => {
-    const values = [...document.querySelectorAll('.time-group .time')]
-      .map((el) => el.value)
-      .filter((v) => /^\d{2}:\d{2}$/.test(v));
-    if (!values.length) return renderSettings();
-    saveConfig({ backup_times: values });
+/* 时间药丸 → 点击弹出调整器（时/分可任意改；WKWebView 的 type=time 没控件可点） */
+let editingSlot = -1;
+
+function currentTimes() {
+  const c = state.config || {};
+  const t = (c.backup_times && c.backup_times.length ? c.backup_times : ['12:00', '18:00', '20:00']).slice();
+  while (t.length < 3) t.push('12:00');
+  return t;
+}
+
+function openTimePop(slot, anchor) {
+  editingSlot = slot;
+  const [h, m] = (currentTimes()[slot] || '12:00').split(':').map(Number);
+  $('#tpHour').value = String(h || 0);
+  $('#tpMinute').value = String(m || 0);
+  document.querySelectorAll('.time-group .time').forEach((b) =>
+    b.setAttribute('aria-expanded', String(Number(b.dataset.slot) === slot))
+  );
+  const pop = $('#timePop');
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const pr = pop.getBoundingClientRect();
+  let left = r.left + r.width / 2 - pr.width / 2;
+  left = Math.min(Math.max(left, 8), window.innerWidth - pr.width - 8);
+  let top = r.bottom + 8;
+  if (top + pr.height > window.innerHeight - 8) top = r.top - pr.height - 8;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  $('#tpHour').focus();
+  $('#tpHour').select();
+}
+
+function closeTimePop() {
+  editingSlot = -1;
+  $('#timePop').hidden = true;
+  document.querySelectorAll('.time-group .time').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
+
+function commitTimePop() {
+  if (editingSlot < 0) return;
+  const wrap = (v, mod) => ((Number(v) % mod) + mod) % mod;
+  const h = wrap(parseInt($('#tpHour').value, 10) || 0, 24);
+  const m = wrap(parseInt($('#tpMinute').value, 10) || 0, 60);
+  const times = currentTimes();
+  times[editingSlot] = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  saveConfig({ backup_times: times });
+  closeTimePop();
+}
+
+document.querySelectorAll('.time-group .time').forEach((btn) => {
+  btn.setAttribute('aria-haspopup', 'dialog');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.addEventListener('click', () => {
+    if (Number(btn.dataset.slot) === editingSlot) return closeTimePop();
+    openTimePop(Number(btn.dataset.slot), btn);
   });
 });
+
+$('#timePop').addEventListener('click', (ev) => {
+  const step = ev.target.closest('[data-step]');
+  if (!step) return;
+  const [field, delta] = step.dataset.step.split(':').map((v) => (v === 'hour' || v === 'minute' ? v : Number(v)));
+  const input = field === 'hour' ? $('#tpHour') : $('#tpMinute');
+  const mod = field === 'hour' ? 24 : 60;
+  const cur = parseInt(input.value, 10) || 0;
+  input.value = String((((cur + delta) % mod) + mod) % mod);
+  input.select();
+});
+
+$('#tpOk').addEventListener('click', commitTimePop);
+$('#tpCancel').addEventListener('click', closeTimePop);
+
+// 点外面 / Esc 关闭
+document.addEventListener('mousedown', (ev) => {
+  if ($('#timePop').hidden) return;
+  if (ev.target.closest('#timePop') || ev.target.closest('.time-group')) return;
+  closeTimePop();
+});
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && !$('#timePop').hidden) closeTimePop();
+  if (ev.key === 'Enter' && !$('#timePop').hidden) commitTimePop();
+});
+
+/* ---------------- 打开主界面：必签到 + 刷新界面数据 ---------------- */
+
+let lastShowAt = 0;
+async function onShow() {
+  // visibilitychange / focus / 外壳显式调用 可能同时到位，2.5s 内只处理一次
+  const now = Date.now();
+  if (now - lastShowAt < 2500) return;
+  lastShowAt = now;
+
+  // 1) 无论如何先签一轮（幂等：已签只会返回「今日已签到」）
+  try {
+    const r = await api('/checkin', { method: 'POST', body: { id: 'all' } });
+    absorb(r.state);
+    renderAll();
+    if (r.total) {
+      toast(
+        r.failed
+          ? `自动签到：${r.succeeded}/${r.total} 成功，${r.failed} 个失败`
+          : `打开已签到 · ${r.succeeded} 个账号`
+      );
+    }
+  } catch (e) {
+    toast(`自动签到失败：${e.message}`);
+  }
+
+  // 2) 打开就刷新：积分（含到期）、趋势、待体验
+  refreshCredits({ silent: true });
+  loadTrend(true);
+  loadTasksFor(state.accounts);
+  loadState().catch(() => {});
+}
+
+window.__wbOnShow = onShow;
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) onShow();
+});
+window.addEventListener('focus', () => onShow());
 
 /* ---------------- 启动 ---------------- */
 
@@ -975,5 +1086,12 @@ document.querySelectorAll('.time-group .time').forEach((inp) => {
   refreshCredits({ silent: true });
   loadTasksFor(state.accounts);
   loadTrend();
+  // 调试：?timepop=1 直接弹出时间调整器（验样式）
+  if (new URLSearchParams(location.search).has('timepop')) {
+    setTimeout(() => {
+      const b = document.querySelector('.time-group .time[data-slot="1"]');
+      if (b) openTimePop(1, b);
+    }, 700);
+  }
   setInterval(() => loadState().catch(() => {}), 60_000);
 })();

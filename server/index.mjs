@@ -74,23 +74,31 @@ const findAccount = (id) => allAccounts().find((a) => a.id === id);
 
 /* ---------------- 业务 ---------------- */
 
+let checkinJob = null;  // 全部签到的单飞：自动兜底 / 按钮 / 打开即签同时触发只跑一轮
+
 async function checkinAll(only) {
-  const accounts = only ? [only] : allAccounts();
-  const results = [];
-  for (const a of accounts) {
-    try {
-      const r = await checkinOne(a);
-      results.push({ id: a.id, ok: r.ok, message: r.message || r.error });
-    } catch (error) {
-      results.push({ id: a.id, ok: false, message: String(error.message || error) });
+  if (!only && checkinJob) return checkinJob;
+  const run = async () => {
+    const accounts = only ? [only] : allAccounts();
+    const results = [];
+    for (const a of accounts) {
+      try {
+        const r = await checkinOne(a);
+        results.push({ id: a.id, ok: r.ok, message: r.message || r.error });
+      } catch (error) {
+        results.push({ id: a.id, ok: false, message: String(error.message || error) });
+      }
     }
-  }
-  return {
-    total: results.length,
-    succeeded: results.filter((r) => r.ok).length,
-    failed: results.filter((r) => !r.ok).length,
-    results,
+    return {
+      total: results.length,
+      succeeded: results.filter((r) => r.ok).length,
+      failed: results.filter((r) => !r.ok).length,
+      results,
+    };
   };
+  if (only) return run();
+  checkinJob = run().finally(() => { checkinJob = null; });
+  return checkinJob;
 }
 
 async function refreshCredits(accounts) {

@@ -162,6 +162,8 @@ final class App: NSObject, NSApplicationDelegate {
     @objc func showMainWindow() {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // 打开主界面就要签 + 刷新（页面可能因后台节流没收到 visibility 变化，显式喊一声）
+        webView?.evaluateJavaScript("window.__wbOnShow && window.__wbOnShow()", completionHandler: nil)
     }
 
     /// 托盘里点「立即签到全部」：拿页面里的 token 调本地接口，然后回主窗口看结果
