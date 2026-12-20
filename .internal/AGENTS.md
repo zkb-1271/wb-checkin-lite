@@ -84,6 +84,12 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
 - **孤儿进程看门狗**：node 每 15s 查 `process.ppid === 1`，外壳被强杀时自己退出，
   不留占用 4290 的僵尸。
 
+## 时间选择器
+- 兜底时刻弹层用「滚轮列」（时/分两列 + 选中带，CSS scroll-snap，无外部库）；
+  规范/选型/踩坑见 `~/kb/ui-app/components/time-picker.md`（AntD 100.7k★ / iOS / react-wheel-picker 785★ 学来）。
+- 改行高要同时改 CSS 三处（.wheel 高/内边距、.wheel-item 高、.wheel-band）和 JS `TIME_ROW`。
+- 调试参数：`?timepop=1` 自动开弹层，`?noanim=1` 禁动效便于截图。
+
 ## 踩过的坑
 
 1. **`[hidden]` 被 CSS 覆盖**：`.modal-mask { display:grid }` 会盖掉 `hidden` 属性，

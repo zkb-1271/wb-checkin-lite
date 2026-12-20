@@ -946,7 +946,8 @@ $('#autoSwitch').addEventListener('click', () => {
 $('#growthSwitch').addEventListener('click', () => {
   saveConfig({ auto_growth: !state.config.auto_growth });
 });
-/* 时间药丸 → 点击弹出调整器（时/分可任意改；WKWebView 的 type=time 没控件可点） */
+/* 时间药丸 → 点击弹出滚轮选择器（时/分两列，CSS scroll-snap；规范见 ~/kb/ui-app/components/time-picker.md） */
+const TIME_ROW = 36;  // 与 .wheel-item 高度一致，改一处要两处同改
 let editingSlot = -1;
 
 function currentTimes() {
@@ -956,11 +957,49 @@ function currentTimes() {
   return t;
 }
 
+function buildWheel(el, count) {
+  el.innerHTML = Array.from(
+    { length: count },
+    (_, i) => `<div class="wheel-item" role="option" data-v="${i}">${String(i).padStart(2, '0')}</div>`
+  ).join('');
+  el.addEventListener('scroll', () => syncWheel(el), { passive: true });
+  el.addEventListener('click', (ev) => {
+    const item = ev.target.closest('.wheel-item');
+    if (item) setWheel(el, Number(item.dataset.v), true);
+  });
+  el.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+    ev.preventDefault();
+    const n = el.children.length;
+    const next = (wheelIndex(el) + (ev.key === 'ArrowUp' ? -1 : 1) + n) % n;
+    setWheel(el, next, true);
+  });
+}
+
+function wheelIndex(el) {
+  const n = el.children.length || 1;
+  return Math.max(0, Math.min(n - 1, Math.round(el.scrollTop / TIME_ROW)));
+}
+
+function syncWheel(el) {
+  const idx = wheelIndex(el);
+  if (el.dataset.idx === String(idx)) return;
+  el.dataset.idx = String(idx);
+  [...el.children].forEach((c, i) => c.classList.toggle('is-active', i === idx));
+}
+
+function setWheel(el, idx, smooth = false) {
+  el.dataset.idx = '';
+  el.scrollTo({ top: idx * TIME_ROW, behavior: smooth ? 'smooth' : 'auto' });
+  syncWheel(el);
+}
+
+buildWheel($('#wheelHour'), 24);
+buildWheel($('#wheelMinute'), 60);
+
 function openTimePop(slot, anchor) {
   editingSlot = slot;
   const [h, m] = (currentTimes()[slot] || '12:00').split(':').map(Number);
-  $('#tpHour').value = String(h || 0);
-  $('#tpMinute').value = String(m || 0);
   document.querySelectorAll('.time-group .time').forEach((b) =>
     b.setAttribute('aria-expanded', String(Number(b.dataset.slot) === slot))
   );
@@ -974,8 +1013,12 @@ function openTimePop(slot, anchor) {
   if (top + pr.height > window.innerHeight - 8) top = r.top - pr.height - 8;
   pop.style.left = `${left}px`;
   pop.style.top = `${top}px`;
-  $('#tpHour').focus();
-  $('#tpHour').select();
+  // 先显示再定位滚动：hidden 时 scrollTop 设不进去；打开用 auto，别让它从 00 滚一遍
+  requestAnimationFrame(() => {
+    setWheel($('#wheelHour'), h || 0);
+    setWheel($('#wheelMinute'), m || 0);
+    $('#wheelHour').focus({ preventScroll: true });  // 键盘可立即用 ↑↓，不弹输入法
+  });
 }
 
 function closeTimePop() {
@@ -986,9 +1029,8 @@ function closeTimePop() {
 
 function commitTimePop() {
   if (editingSlot < 0) return;
-  const wrap = (v, mod) => ((Number(v) % mod) + mod) % mod;
-  const h = wrap(parseInt($('#tpHour').value, 10) || 0, 24);
-  const m = wrap(parseInt($('#tpMinute').value, 10) || 0, 60);
+  const h = wheelIndex($('#wheelHour'));
+  const m = wheelIndex($('#wheelMinute'));
   const times = currentTimes();
   times[editingSlot] = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   saveConfig({ backup_times: times });
@@ -1004,21 +1046,10 @@ document.querySelectorAll('.time-group .time').forEach((btn) => {
   });
 });
 
-$('#timePop').addEventListener('click', (ev) => {
-  const step = ev.target.closest('[data-step]');
-  if (!step) return;
-  const [field, delta] = step.dataset.step.split(':').map((v) => (v === 'hour' || v === 'minute' ? v : Number(v)));
-  const input = field === 'hour' ? $('#tpHour') : $('#tpMinute');
-  const mod = field === 'hour' ? 24 : 60;
-  const cur = parseInt(input.value, 10) || 0;
-  input.value = String((((cur + delta) % mod) + mod) % mod);
-  input.select();
-});
-
 $('#tpOk').addEventListener('click', commitTimePop);
 $('#tpCancel').addEventListener('click', closeTimePop);
 
-// 点外面 / Esc 关闭
+// 点外面 / Esc / Enter
 document.addEventListener('mousedown', (ev) => {
   if ($('#timePop').hidden) return;
   if (ev.target.closest('#timePop') || ev.target.closest('.time-group')) return;
@@ -1086,6 +1117,10 @@ window.addEventListener('focus', () => onShow());
   refreshCredits({ silent: true });
   loadTasksFor(state.accounts);
   loadTrend();
+  // 调试：?noanim=1 禁用动效（截图验样式，避免截在淡入中）
+  if (new URLSearchParams(location.search).has('noanim')) {
+    document.head.insertAdjacentHTML('beforeend', '<style>*{animation:none!important;transition:none!important}</style>');
+  }
   // 调试：?toastdemo=1 直接显示一条 toast（验居中）
   if (new URLSearchParams(location.search).has('toastdemo')) {
     setTimeout(() => toast('打开已签到 · 3 个账号'), 800);

@@ -179,18 +179,17 @@
 <div class="toast" id="toast" hidden></div>
 
 <div class="time-pop" id="timePop" hidden role="dialog" aria-label="调整兜底时刻">
-  <div class="time-pop-row">
-    <span class="time-pop-label">时</span>
-    <button class="stepper" data-step="hour:-1" type="button" aria-label="减一小时">−</button>
-    <input class="time-pop-num" id="tpHour" type="number" min="0" max="23" inputmode="numeric" />
-    <button class="stepper" data-step="hour:1" type="button" aria-label="加一小时">+</button>
-  </div>
-  <div class="time-pop-colon">:</div>
-  <div class="time-pop-row">
-    <span class="time-pop-label">分</span>
-    <button class="stepper" data-step="minute:-1" type="button" aria-label="减一分钟">−</button>
-    <input class="time-pop-num" id="tpMinute" type="number" min="0" max="59" inputmode="numeric" />
-    <button class="stepper" data-step="minute:1" type="button" aria-label="加一分钟">+</button>
+  <div class="wheel-head" aria-hidden="true"><span>时</span><span></span><span>分</span></div>
+  <div class="wheel-cols">
+    <div class="wheel-wrap">
+      <div class="wheel-band" aria-hidden="true"></div>
+      <div class="wheel" id="wheelHour" tabindex="0" role="listbox" aria-label="小时"></div>
+    </div>
+    <div class="wheel-colon" aria-hidden="true">:</div>
+    <div class="wheel-wrap">
+      <div class="wheel-band" aria-hidden="true"></div>
+      <div class="wheel" id="wheelMinute" tabindex="0" role="listbox" aria-label="分钟"></div>
+    </div>
   </div>
   <div class="time-pop-foot">
     <button class="btn btn-mini" id="tpCancel" type="button">取消</button>
