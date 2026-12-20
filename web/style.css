@@ -374,9 +374,14 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.02em; line-height: 
   background: var(--ink); color: #fafafa;
   border-radius: 999px; font-size: 12.5px;
   box-shadow: var(--shadow-pop);
-  animation: rise 200ms var(--ease) both;
+  animation: toastIn 200ms var(--ease) both;  /* 专用动效：必须连同 translateX(-50%) 一起写，否则居中偏移 */
+
   z-index: 60;
   max-width: 80vw;
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
 }
 .toast[hidden] { display: none; }
 

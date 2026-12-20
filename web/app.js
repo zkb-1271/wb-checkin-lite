@@ -1086,6 +1086,10 @@ window.addEventListener('focus', () => onShow());
   refreshCredits({ silent: true });
   loadTasksFor(state.accounts);
   loadTrend();
+  // 调试：?toastdemo=1 直接显示一条 toast（验居中）
+  if (new URLSearchParams(location.search).has('toastdemo')) {
+    setTimeout(() => toast('打开已签到 · 3 个账号'), 800);
+  }
   // 调试：?timepop=1 直接弹出时间调整器（验样式）
   if (new URLSearchParams(location.search).has('timepop')) {
     setTimeout(() => {
