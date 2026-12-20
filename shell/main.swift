@@ -151,12 +151,12 @@ final class App: NSObject, NSApplicationDelegate {
         dbg("button width=\(item.button?.frame.width ?? -1)")
         item.button?.toolTip = "签到 · 点这里回主窗口"
 
-        let menu = NSMenu()
-        menu.addItem(withTitle: "显示主窗口", action: #selector(showMainWindow), keyEquivalent: "")
-        menu.addItem(withTitle: "立即签到全部", action: #selector(signAllNow), keyEquivalent: "")
-        item.menu = menu
+        // 不挂菜单：点 ✓ 直接显示主窗口（打开主界面会自动签到并刷新，不再需要独立菜单项）
+        item.button?.target = self
+        item.button?.action = #selector(showMainWindow)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         statusItem = item
-        dbg("menu set, statusItem stored")
+        dbg("click->showMainWindow, statusItem stored")
     }
 
     @objc func showMainWindow() {
@@ -164,28 +164,6 @@ final class App: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         // 打开主界面就要签 + 刷新（页面可能因后台节流没收到 visibility 变化，显式喊一声）
         webView?.evaluateJavaScript("window.__wbOnShow && window.__wbOnShow()", completionHandler: nil)
-    }
-
-    /// 托盘里点「立即签到全部」：拿页面里的 token 调本地接口，然后回主窗口看结果
-    @objc func signAllNow() {
-        showMainWindow()
-        guard let pageURL = URL(string: "http://127.0.0.1:\(kPort)/") else { return }
-        let task = URLSession.shared.dataTask(with: pageURL) { data, _, _ in
-            guard
-                let data,
-                let html = String(data: data, encoding: .utf8),
-                let range = html.range(of: "name=\"wb-token\" content=\""),
-                let end = html[range.upperBound...].firstIndex(of: "\"")
-            else { return }
-            let token = String(html[range.upperBound..<end])
-            var req = URLRequest(url: URL(string: "http://127.0.0.1:\(kPort)/api/checkin")!)
-            req.httpMethod = "POST"
-            req.setValue(token, forHTTPHeaderField: "X-WB-Token")
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = Data("\"id\":\"all\"".utf8)
-            URLSession.shared.dataTask(with: req).resume()
-        }
-        task.resume()
     }
 
     // MARK: - 本地服务
