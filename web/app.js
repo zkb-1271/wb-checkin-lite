@@ -131,7 +131,9 @@ function renderAccounts() {
   box.innerHTML = state.accounts
     .map((a, i) => {
       const c = state.credits[a.id];
-      const amount = c && c.ok ? `<em>剩余</em>${fmtMoney(c.remain)}<small> / ${fmtMoney(c.total)}</small>` : '—';
+      // 只显示剩余；总量放 title 里备查
+      const amount = c && c.ok ? `<em>剩余</em>${fmtMoney(c.remain)}` : '—';
+      const amountTitle = c && c.ok ? `剩余 ${fmtMoney(c.remain)} / 总量 ${fmtMoney(c.total)}` : '';
       const owner = a.tokenOwner === 'checkin' ? '独立凭证' : '客户端凭证';
       return `
       <div class="row" data-account="${esc(a.id)}">
@@ -141,7 +143,7 @@ function renderAccounts() {
           <div class="row-sub">${esc(a.uid || '')}${a.uid ? ' · ' : ''}${esc(a.domain)} · ${owner}</div>
         </div>
         <div class="row-right">
-          <div class="row-amount" title="剩余 / 总量">${amount}</div>
+          <div class="row-amount" title="${amountTitle}">${amount}</div>
           <button class="btn btn-mini" data-act="checkin" ${state.busy ? 'disabled' : ''}>签到</button>
           <button class="btn btn-mini" data-act="growth">领奖</button>
           <button class="btn btn-mini btn-warn" data-act="remove" title="只从本工具移除，不影响官方账号">删除</button>
