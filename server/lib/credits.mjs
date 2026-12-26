@@ -194,37 +194,43 @@ function rowDate(item) {
   return null;
 }
 
-/** 近 30 天逐日消耗 + 今日/7 日/30 日汇总。 */
-export async function fetchUsage(a, days = 30) {
-  const today = new Date();
-  const start = new Date(today);
-  start.setDate(start.getDate() - (days - 1));
-  const r = await request(a, USAGE, {
-    body: {
-      startTime: `${ymd(start)} 00:00:00`,
-      endTime: `${ymd(today)} 23:59:59`,
-      pageNum: 1,
-      pageSize: 1000,
-    },
-    extra: webHeaders(a),
-  });
-  if (!isSuccess(r)) return { ok: false, message: messageOf(r), daily: [] };
-
-  const rows = r.data?.data || r.data?.list || r.data?.records || [];
+/** 指定起止日期的逐日消耗（接口单次跨度上限约 32 天，超过会静默返回空数组；分页拉全）。 */
+export async function fetchUsageSpan(a, startStr, endStr) {
+  const rows = [];
+  for (let pageNum = 1; pageNum <= 20; pageNum++) {
+    const r = await request(a, USAGE, {
+      body: { startTime: `${startStr} 00:00:00`, endTime: `${endStr} 23:59:59`, pageNum, pageSize: 1000 },
+      extra: webHeaders(a),
+    });
+    if (!isSuccess(r)) return { ok: false, message: messageOf(r), rows: [], total: 0 };
+    const page = r.data?.data || r.data?.list || r.data?.records || [];
+    rows.push(...page);
+    const total = num(r.data?.total) || rows.length;
+    if (page.length === 0 || rows.length >= total) break;
+  }
   const byDay = new Map();
   for (const row of rows) {
     const d = rowDate(row);
     if (!d) continue;
-    const credit = Math.max(0, num(row.credit));
-    byDay.set(d, (byDay.get(d) || 0) + credit);
+    byDay.set(d, (byDay.get(d) || 0) + Math.max(0, num(row.credit)));
   }
+  return { ok: true, rows, byDay };
+}
+
+/** 近 N 天逐日消耗 + 今日/7 日/30 日汇总。 */
+export async function fetchUsage(a, days = 30) {
+  const today = new Date();
+  const start = new Date(today);
+  start.setDate(start.getDate() - (days - 1));
+  const r = await fetchUsageSpan(a, ymd(start), ymd(today));
+  if (!r.ok) return { ok: false, message: r.message, daily: [] };
 
   const daily = [];
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(today);
     d.setDate(d.getDate() - i);
     const key = ymd(d);
-    daily.push({ date: key, credit: Number((byDay.get(key) || 0).toFixed(2)) });
+    daily.push({ date: key, credit: Number((r.byDay.get(key) || 0).toFixed(2)) });
   }
   const sum = (n) => daily.slice(-n).reduce((s, x) => s + x.credit, 0);
   return {
@@ -233,5 +239,78 @@ export async function fetchUsage(a, days = 30) {
     today: Number(sum(1).toFixed(2)),
     week: Number(sum(7).toFixed(2)),
     month: Number(sum(30).toFixed(2)),
+  };
+}
+
+const WINDOW_DAYS = 28; // 安全落在接口 ~32 天跨度上限内
+const MAX_WINDOWS = 13; // 最多回溯约 1 年
+
+/** 全量历史用量：28 天一段向前回溯（每批 4 段并行），叠加本地已存历史（store: {date: credit}）。 */
+export async function fetchUsageHistory(a, storeByDay = {}) {
+  const byDay = { ...storeByDay };
+  const windows = [];
+  const now = new Date();
+  for (let w = 0; w < MAX_WINDOWS; w++) {
+    const end = new Date(now);
+    end.setDate(end.getDate() - w * WINDOW_DAYS);
+    const start = new Date(end);
+    start.setDate(start.getDate() - (WINDOW_DAYS - 1));
+    windows.push({ start: ymd(start), end: ymd(end) });
+  }
+
+  let okCount = 0;
+  let lastError = '';
+  for (let i = 0; i < windows.length; i += 4) {
+    const batch = windows.slice(i, i + 4);
+    const results = await Promise.all(batch.map((win) => fetchUsageSpan(a, win.start, win.end)));
+    results.forEach((res, idx) => {
+      if (!res.ok) {
+        lastError = res.message || '取数失败';
+        return;
+      }
+      okCount += 1;
+      // 窗口内每一天都覆盖（没请求的天就是 0），旧天用本地历史兜底不在窗口内的部分
+      const w = batch[idx];
+      for (let d = new Date(`${w.start}T00:00:00`); ymd(d) <= w.end; d.setDate(d.getDate() + 1)) {
+        const key = ymd(d);
+        byDay[key] = Number((res.byDay.get(key) || 0).toFixed(2));
+      }
+    });
+
+    // 提前收尾：本批最老的窗口为空、且末尾已连续出现 >=2 个空窗口，不再往更早挖
+    const oldest = batch[batch.length - 1];
+    const tailEmpty = results[results.length - 1]?.ok && (results[results.length - 1].byDay.size === 0);
+    const prevEmpty = results.length > 1 && results[results.length - 2]?.ok && (results[results.length - 2].byDay.size === 0);
+    if (tailEmpty && (prevEmpty || batch.length < 4)) {
+      const nonZeroDates = Object.keys(byDay).filter((k) => byDay[k] > 0).sort();
+      const earliestNonZero = nonZeroDates[0] || oldest.end;
+      if (oldest.end <= earliestNonZero) break;
+    }
+    if (results.every((r) => !r.ok)) break;
+  }
+
+  if (okCount === 0) return { ok: false, message: lastError || '取数失败', daily: [], byDay: storeByDay };
+
+  // 保证从今天连续延伸到最早有记录的一天
+  const todayKey = ymd(now);
+  const keys = Object.keys(byDay).filter((k) => k <= todayKey).sort();
+  const nonZeroDates = keys.filter((k) => byDay[k] > 0);
+  const startKey = nonZeroDates[0] || keys[0] || todayKey;
+  const daily = [];
+  for (let d = new Date(`${startKey}T00:00:00`); ymd(d) <= todayKey; d.setDate(d.getDate() + 1)) {
+    const key = ymd(d);
+    byDay[key] = Number((byDay[key] || 0).toFixed(2));
+    daily.push({ date: key, credit: byDay[key] });
+  }
+
+  const sumLast = (n) => daily.slice(-n).reduce((s, x) => s + x.credit, 0);
+  return {
+    ok: true,
+    daily,
+    byDay,
+    today: Number(sumLast(1).toFixed(2)),
+    week: Number(sumLast(7).toFixed(2)),
+    month: Number(sumLast(30).toFixed(2)),
+    all: Number(daily.reduce((s, x) => s + x.credit, 0).toFixed(2)),
   };
 }

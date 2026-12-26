@@ -219,13 +219,13 @@ const calcAvg = (daily) =>
   daily.length ? daily.reduce((s, d) => s + d.credit, 0) / daily.length : 0;
 
 function buildChartConfig(daily, sum) {
-  const avg = calcAvg(daily);
-  // 平均参考线：虚线 + 右端小标签，让"今天偏高还是偏低"一眼可读
+  // 平均参考线：虚线 + 右端小标签（读 chart.$avg 动态值，切 7/14/30/全部 时才跟着变）
   const avgLine = {
     id: 'avgLine',
     afterDatasetsDraw(chart) {
       const { ctx, chartArea: area, scales: s } = chart;
       if (!area || !s.y) return;
+      const avg = chart.$avg ?? 0;
       const y = s.y.getPixelForValue(avg);
       if (y < area.top + 4 || y > area.bottom - 4) return;
       ctx.save();
@@ -308,6 +308,7 @@ function updateChart(chart, daily, sum) {
   const avg = calcAvg(daily);
   chart.$sum = sum;
   chart.$avg = avg;
+  chart.$dates = daily.map((d) => d.date);
   chart.data.datasets[0].data = daily.map((d) => d.credit);
   chart.data.datasets[0].backgroundColor = palette(daily);
   chart.data.datasets[0].hoverBackgroundColor = daily.map((_, i) =>
@@ -343,10 +344,17 @@ function externalTooltip(context) {
   const avg = chart.$avg || 0;
   const diff = avg ? v - avg : 0;
   const vs = !avg ? '' : diff >= 0 ? `高于均值 ${fmtMoney(diff)}` : `低于均值 ${fmtMoney(-diff)}`;
-  const [m, d] = String(point.label || '').split('-');
+  const full = chart.$dates?.[point.dataIndex] || '';
+  const [y, m, d] = full.split('-').map(Number);
+  const curYear = new Date().getFullYear();
+  const dateLabel = full
+    ? y === curYear
+      ? `${m} 月 ${d} 日`
+      : `${y} 年 ${m} 月 ${d} 日`
+    : String(point.label || '');
 
   el.innerHTML = `
-    <div class="tip-date">${Number(m)} 月 ${Number(d)} 日</div>
+    <div class="tip-date">${dateLabel}</div>
     <div class="tip-val">${fmtMoney(v)}<small>积分</small></div>
     <div class="tip-sub">占 ${share}%${vs ? ` · ${vs}` : ''}</div>`;
 
@@ -388,14 +396,14 @@ function renderTrend() {
     if (chart) chart.innerHTML = `<div class="chart-skeleton"></div>`;
     const table = $('#trendTable');
     if (table) table.innerHTML = '';
-    $('#trendMeta').textContent = t === 'error' ? '取数失败，点刷新重试' : '正在取近 30 天用量…';
+    $('#trendMeta').textContent = t === 'error' ? '取数失败，点刷新重试' : '正在取用量…';
     return;
   }
   set('today', fmtMoney(t.total.today));
   set('week', fmtMoney(t.total.week));
   set('month', fmtMoney(t.total.month));
 
-  const daily = (t.daily || []).slice(-state.trendRange);
+  const daily = state.trendRange === 'all' ? (t.daily || []) : (t.daily || []).slice(-state.trendRange);
   const sum = daily.reduce((acc, d) => acc + d.credit, 0);
 
   if (!state.chart) {
@@ -406,6 +414,7 @@ function renderTrend() {
     state.chart = new Chart(canvas, buildChartConfig(daily, sum));
     state.chart.$sum = sum;
     state.chart.$avg = calcAvg(daily);
+    state.chart.$dates = daily.map((d) => d.date);
   } else {
     updateChart(state.chart, daily, sum);
   }
@@ -436,7 +445,10 @@ function renderTrend() {
     })
     .join('');
   $('#trendTable').innerHTML = `<thead><tr><th>账号</th><th>今日</th><th>7 日</th><th>30 日</th></tr></thead><tbody>${rows}</tbody>`;
-  $('#trendMeta').textContent = `更新于 ${timeOf(t.ts)}`;
+  $('#trendMeta').textContent =
+    state.trendRange === 'all' && daily.length
+      ? `更新于 ${timeOf(t.ts)} · 自 ${daily[0].date} 起`
+      : `更新于 ${timeOf(t.ts)}`;
 }
 
 
@@ -886,7 +898,7 @@ $('#expiryRange').addEventListener('click', (ev) => {
 $('#trendRange').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-range]');
   if (!btn) return;
-  state.trendRange = Number(btn.dataset.range);
+  state.trendRange = btn.dataset.range === 'all' ? 'all' : Number(btn.dataset.range);
   $('#trendRange')
     .querySelectorAll('button')
     .forEach((b) => b.setAttribute('aria-selected', String(b === btn)));

@@ -129,3 +129,10 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
 
 - 只记录真实签到成功（`result=ok`）和失败（`fail`）；幂等的「今日已签到」（`already`）不写 `checkin-logs.json`，但仍更新账号 `last_checkin_*` 状态用于「今日已签」徽章。
 - `loadLogs()` 过滤遗留 `already` 条目，`pushLog` 落盘时自动清出。
+
+## 积分趋势「全部」历史
+
+- 官方 `get-user-request-usage` 单次查询跨度上限约 32 天，超过静默返回 `total: 0, data: []`（不报错！）。
+- `fetchUsageHistory` 按 28 天窗口回溯（每批 4 段并行，分页拉全 pageSize=1000），尾部连续空窗口且早于最早非零日时提前停止；单次全账号刷新约 1s。
+- 结果持久化到 `~/.wb-checkin/usage-history.json`（`{uid: {date: credit}}`），并兼容合并老 WB-Checkin 的 `usage-cache.json` 作为种子，保证历史只增不减。
+- 前端 `trendRange` 支持数字 `7/14/30` 或 `'all'`；`avgLine` 插件读 `chart.$avg`，tooltip 通过 `chart.$dates[dataIndex]` 显示完整日期。

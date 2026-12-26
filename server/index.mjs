@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as store from './lib/store.mjs';
 import { checkinOne, allAccounts, isUnauthorized } from './lib/api.mjs';
-import { fetchCredits, fetchUsage } from './lib/credits.mjs';
+import { fetchCredits, fetchUsageHistory } from './lib/credits.mjs';
 import * as growth from './lib/growth.mjs';
 import * as oauth from './lib/oauth.mjs';
 
@@ -111,17 +111,50 @@ async function refreshCredits(accounts) {
   return out;
 }
 
+const HISTORY_FILE = path.join(store.DATA_DIR, 'usage-history.json');
+const LEGACY_USAGE_CACHE = path.join(store.DATA_DIR, 'usage-cache.json');
+
+/** 本地逐日历史 + 老 WB-Checkin 的 usage-cache.json（可补到更早的日期）。 */
+function loadUsageHistoryStore() {
+  const saved = store.readJson(HISTORY_FILE, {});
+  const map = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  const legacy = store.readJson(LEGACY_USAGE_CACHE, null);
+  for (const acc of legacy?.accounts || []) {
+    if (!acc?.id || !Array.isArray(acc.days)) continue;
+    const m = { ...(map[acc.id] || {}) };
+    for (const d of acc.days) {
+      if (d?.date && m[d.date] == null) m[d.date] = Number(d.credit || 0);
+    }
+    map[acc.id] = m;
+  }
+  return map;
+}
+
 async function refreshTrend(accounts) {
-  // 并行取，别让两个号串着等
+  const histStore = loadUsageHistoryStore();
+  // 并行取，多账号同时按 28 天窗口回溯全量历史
   const perAccount = await Promise.all(
     accounts.map(async (a) => {
       try {
-        return { id: a.id, ...(await fetchUsage(a)) };
+        const u = await fetchUsageHistory(a, histStore[a.id] || {});
+        if (u.ok && u.byDay) histStore[a.id] = u.byDay;
+        return {
+          id: a.id,
+          ok: u.ok,
+          message: u.message,
+          daily: u.daily || [],
+          today: u.today || 0,
+          week: u.week || 0,
+          month: u.month || 0,
+          all: u.all || 0,
+        };
       } catch (error) {
         return { id: a.id, ok: false, message: String(error?.message || error), daily: [] };
       }
     })
   );
+  store.writePrivate(HISTORY_FILE, JSON.stringify(histStore));
+
   const merged = new Map();
   for (const acc of perAccount) {
     for (const row of acc.daily || []) {
@@ -129,13 +162,15 @@ async function refreshTrend(accounts) {
     }
   }
   const dates = [...merged.keys()].sort();
+  const sumAcc = (k) => Number(perAccount.reduce((s, a) => s + (a[k] || 0), 0).toFixed(2));
   const data = {
     ts: Date.now(),
     daily: dates.map((d) => ({ date: d, credit: Number(merged.get(d).toFixed(2)) })),
     total: {
-      today: perAccount.reduce((s, a) => s + (a.today || 0), 0),
-      week: perAccount.reduce((s, a) => s + (a.week || 0), 0),
-      month: perAccount.reduce((s, a) => s + (a.month || 0), 0),
+      today: sumAcc('today'),
+      week: sumAcc('week'),
+      month: sumAcc('month'),
+      all: sumAcc('all'),
     },
     accounts: perAccount,
   };
