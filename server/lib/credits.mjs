@@ -79,6 +79,50 @@ function metaIndex(...responses) {
   return map;
 }
 
+/** 逐笔发放的积分（签到每笔独立 30 天后到期）：
+ *  summary 只给按 PackageCode 聚合的 3 个包，**到期预警不能用它**——
+ *  free/paid-packages 的 Accounts 里每行是一笔发放，有自己的 CycleEndTime
+ *  与 CycleCapacityRemain；必须逐笔取出才能看到「每天签到那 100 分何时到期」。 */
+function attrOf(row, key) {
+  const arr = Array.isArray(row.AccountAttributes) ? row.AccountAttributes : [];
+  const hit = arr.find((x) => x && x.Key === key);
+  return hit ? String(hit.Value ?? '') : '';
+}
+
+function preciseNum(raw, fallback) {
+  const text = String(raw ?? '').trim();
+  const v = Number(text !== '' ? text : fallback);
+  return Number.isFinite(v) ? v : 0;
+}
+
+function normalizeGrants(...responses) {
+  const out = [];
+  for (const resp of responses) {
+    const list = resp?.data?.Accounts;
+    if (!Array.isArray(list)) continue;
+    for (const row of list) {
+      if (!row || typeof row !== 'object') continue;
+      const remain = preciseNum(row.CycleCapacityRemainPrecise, row.CycleCapacityRemain);
+      if (!(remain > 0)) continue;  // 用完/过期的不进到期预警
+      const expireRaw = row.CycleEndTime || row.ExpiredTime || '';
+      const expiresAtMs = parseExpiryMs(expireRaw);
+      if (!expiresAtMs) continue;
+      out.push({
+        code: row.PackageCode || '',
+        name: row.SubProductName || row.PackageName || '积分包',
+        source: attrOf(row, 'grantSource'),
+        reason: attrOf(row, 'grantReason'),
+        total: preciseNum(row.CycleCapacitySizePrecise, row.CycleCapacitySize),
+        remain,
+        expiresAt: expireRaw,
+        expiresAtMs,
+        status: row.Status ?? 0,
+      });
+    }
+  }
+  return out;
+}
+
 export async function fetchCredits(a) {
   const now = new Date();
   const h = webHeaders(a);
@@ -131,7 +175,8 @@ export async function fetchCredits(a) {
   const total = packages.reduce((s, p) => s + p.total, 0);
   const remain = packages.reduce((s, p) => s + p.remain, 0);
   const used = packages.reduce((s, p) => s + p.used, 0);
-  return { ok: true, total, remain, used, unit: packages[0]?.unit || 'credits', packages };
+  const grants = normalizeGrants(free, paid);
+  return { ok: true, total, remain, used, unit: packages[0]?.unit || 'credits', packages, grants };
 }
 
 function rowDate(item) {

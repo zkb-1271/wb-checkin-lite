@@ -444,6 +444,23 @@ function renderTrend() {
 
 const EXPIRY_SHADES = ['#18181b', '#8a8a94', '#c9c9d0', '#e4e4e7', '#a8a8b2', '#6b6b74'];
 
+/** 到期预警取「逐笔发放」的积分（grants）：每日签到每笔 100 分独立到期；
+ *  summary 的 packages 只是按代码聚合的余额，看不到签到积分的到期日。 */
+function expiryItems(c) {
+  if (Array.isArray(c.grants)) return c.grants;
+  return c.packages || [];  // 旧缓存兜底
+}
+
+function sourceLabel(p) {
+  const s = String(p.source || '');
+  if (s === 'daily_checkin') return '每日签到';
+  if (s.startsWith('growth_task')) return '成长任务';
+  if (s.startsWith('compensation')) return '补偿返还';
+  if (s.startsWith('workbuddy_invite')) return '邀请奖励';
+  if (!s) return p.reason || '活动礼包';
+  return p.reason || s;
+}
+
 function renderExpiry() {
   const chartBox = $('#expiryChart');
   const table = $('#expiryTable');
@@ -461,7 +478,7 @@ function renderExpiry() {
   for (const a of state.accounts) {
     const c = state.credits[a.id];
     if (!c || !c.ok) continue;
-    for (const p of c.packages || []) {
+    for (const p of expiryItems(c)) {
       if (!p.expiresAtMs || p.remain <= 0) continue;
       if (p.expiresAtMs < startToday || p.expiresAtMs >= end) continue;
       rows.push({ account: a, pack: p });
@@ -479,7 +496,7 @@ function renderExpiry() {
       if (!a) return;
       rows.push({
         account: a,
-        pack: { name: `演示积分包 ${k + 1}`, remain: amt, expiresAtMs: base + (d + 1) * 86400000 - 60000, expiresAt: '' },
+        pack: { name: `演示积分包 ${k + 1}`, source: 'daily_checkin', remain: amt, expiresAtMs: base + (d + 1) * 86400000 - 60000, expiresAt: '' },
       });
       if (!accounts.find((x) => x.id === a.id)) accounts.push(a);
     });
@@ -491,7 +508,7 @@ function renderExpiry() {
   for (const a of state.accounts) {
     const c = state.credits[a.id];
     if (!c || !c.ok) continue;
-    for (const p of c.packages || []) {
+    for (const p of expiryItems(c)) {
       if (!p.expiresAtMs || p.remain <= 0) continue;
       if (p.expiresAtMs < startToday) continue;
       future.push({ ms: p.expiresAtMs, remain: p.remain });
@@ -505,9 +522,10 @@ function renderExpiry() {
     const dayEnd = dayStart + 86400000;
     const sameDay = future.filter((f) => f.ms >= dayStart && f.ms < dayEnd);
     const sum = sameDay.reduce((acc, f) => acc + f.remain, 0);
-    const inDays = Math.ceil((nearestMs - Date.now()) / 86400000);
-    const dayText = inDays <= 0 ? '今天' : `${inDays} 天后`;
-    const packText = sameDay.length > 1 ? ` · ${sameDay.length} 个包` : '';
+    // 自然日差：今天到期（含当天稍晚几小时）显示「今天」，不是「1 天后」
+    const inDays = Math.max(0, Math.round((dayStart - startToday) / 86400000));
+    const dayText = inDays === 0 ? '今天' : `${inDays} 天后`;
+    const packText = sameDay.length > 1 ? ` · ${sameDay.length} 笔` : '';
     note.innerHTML = `最近到期 <b>${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}</b> · ${dayText} · ${fmtMoney(sum)} 积分${packText}`;
     note.classList.toggle('is-soon', inDays <= 7);
     note.hidden = false;
@@ -562,7 +580,7 @@ function renderExpiry() {
     .join('');
 
   const totalExp = rows.reduce((acc, r) => acc + r.pack.remain, 0);
-  meta.textContent = `未来 ${days} 天 ${fmtMoney(totalExp)} 积分到期 · ${rows.length} 个包`;
+  meta.textContent = `未来 ${days} 天 ${fmtMoney(totalExp)} 积分到期 · ${rows.length} 笔`;
 
   if (state.expiryChart) { state.expiryChart.destroy(); state.expiryChart = null; }
   const canvas = document.createElement('canvas');
@@ -600,10 +618,11 @@ function renderExpiry() {
   });
 
   // 明细表：按到期时间排序
-  table.innerHTML = `<thead><tr><th>账号</th><th>积分包</th><th>到期数量</th><th>到期时间</th></tr></thead><tbody>${rows
+  table.innerHTML = `<thead><tr><th>账号</th><th>来源</th><th>积分包</th><th>到期数量</th><th>到期时间</th></tr></thead><tbody>${rows
     .map(
       (r) => `<tr>
         <td>${esc(maskName(r.account))}</td>
+        <td>${esc(sourceLabel(r.pack))}</td>
         <td>${esc(r.pack.name)}</td>
         <td>${fmtMoney(r.pack.remain)}</td>
         <td>${esc(r.pack.expiresAt || '')}</td>

@@ -90,6 +90,12 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
 - 改行高要同时改 CSS 三处（.wheel 高/内边距、.wheel-item 高、.wheel-band）和 JS `TIME_ROW`。
 - 调试参数：`?timepop=1` 自动开弹层，`?noanim=1` 禁动效便于截图。
 
+## 到期预警数据源
+- 必须用 free/paid-packages 的 `data.Accounts[]` 逐笔发放（credits.mjs normalizeGrants：
+  CycleEndTime / CycleCapacityRemainPrecise / AccountAttributes.grantSource），
+  summary 的 Packages 只是按 PackageCode 聚合的余额，会把签到每笔 100 分的到期藏掉。
+- 前端 expiryItems() 优先用 `credits.grants`，旧缓存回退 packages；「N 天后」用自然日差。
+
 ## 踩过的坑
 
 1. **`[hidden]` 被 CSS 覆盖**：`.modal-mask { display:grid }` 会盖掉 `hidden` 属性，
