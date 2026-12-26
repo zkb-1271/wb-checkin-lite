@@ -695,8 +695,8 @@ function renderLogs() {
   }
   box.innerHTML = state.logs
     .map((l) => {
-      const label = l.result === 'ok' ? '成功' : l.result === 'already' ? '已签过' : '失败';
-      const cls = l.result === 'fail' ? 'log-result--fail' : l.result === 'already' ? 'log-result--already' : '';
+      const label = l.result === 'fail' ? '失败' : '成功';
+      const cls = l.result === 'fail' ? 'log-result--fail' : '';
       return `<div class="row">
         <span class="log-time">${timeOf(l.ts)}</span>
         <span class="log-name" title="${esc(l.account)}">${esc(l.account)}</span>

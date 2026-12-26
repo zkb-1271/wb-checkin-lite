@@ -124,3 +124,8 @@ Electron 要 100 MB。Swift + WKWebView 只有 488 KB，且原生窗口手感更
   `/api/switch` 返回 501。要做的话照 `~/Projects/wb-checkin/src-tauri/src/switch.rs`
   的流程抄：备份登录态 → 退出客户端 → 写入 → 回读校验 → 重启。
 - 盲盒抽奖接口已实现（`/api/growth/lottery`），UI 未接。
+
+## 签到日志口径
+
+- 只记录真实签到成功（`result=ok`）和失败（`fail`）；幂等的「今日已签到」（`already`）不写 `checkin-logs.json`，但仍更新账号 `last_checkin_*` 状态用于「今日已签」徽章。
+- `loadLogs()` 过滤遗留 `already` 条目，`pushLog` 落盘时自动清出。

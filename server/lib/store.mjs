@@ -112,7 +112,9 @@ export function saveConfig(patch) {
 
 export const loadLogs = () => {
   const list = readJson(LOGS, []);
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list)) return [];
+  // 过滤历史遗留的重复「今日已签到」记录；下次 pushLog 落盘时会一并清掉
+  return list.filter((l) => l && l.result !== 'already');
 };
 
 export async function pushLog(entry) {

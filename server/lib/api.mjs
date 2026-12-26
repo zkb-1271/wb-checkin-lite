@@ -169,14 +169,17 @@ export async function checkinOne(account, { persist = true } = {}) {
       last_checkin_result: result.ok ? (result.already ? 'already' : 'ok') : 'fail',
       last_checkin_message: result.ok ? result.message : result.error,
     });
-    await pushLog({
-      account: account.nickname || account.email || account.uid || '该账号',
-      accountId: account.id,
-      date: today(),
-      message: result.ok ? result.message : result.error,
-      result: result.ok ? (result.already ? 'already' : 'ok') : 'fail',
-      ts: Date.now(),
-    });
+    // 幂等的「今日已签到」不写日志，只记录真正签到成功（及失败）的记录
+    if (!result.already) {
+      await pushLog({
+        account: account.nickname || account.email || account.uid || '该账号',
+        accountId: account.id,
+        date: today(),
+        message: result.ok ? result.message : result.error,
+        result: result.ok ? 'ok' : 'fail',
+        ts: Date.now(),
+      });
+    }
   }
   return result;
 }
